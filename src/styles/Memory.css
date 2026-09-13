@@ -1,0 +1,19 @@
+.memory-page { width: 100%; height: 100%; overflow-y: auto; padding: 38px max(32px,calc((100% - 820px)/2)) 60px; background: var(--background); color: var(--text); }
+.memory-page > h1 { font-size: 28px; font-weight: 780; letter-spacing: -.04em; }
+.memory-intro { margin: 4px 0 26px; color: var(--secondary-text); font-size: 12px; }
+.memory-form { display: grid; grid-template-columns: .7fr 1.3fr auto; gap: 9px; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); box-shadow: 0 4px 18px rgba(0,0,0,.04); }
+.memory-form input { min-width: 0; height: 42px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 9px; outline: 0; background: var(--background); color: var(--text); font-size: 12px; }
+.memory-form input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.memory-form button { height: 42px; padding: 0 15px; border: 0; border-radius: 9px; background: var(--primary); color: white; cursor: pointer; font-size: 11px; font-weight: 720; }
+.memory-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-top: 18px; }
+.memory-list > p { grid-column: 1/-1; padding: 45px; border: 1px dashed var(--border-strong); border-radius: 14px; color: var(--secondary-text); text-align: center; }
+.memory-card { min-width: 0; padding: 17px; border: 1px solid var(--border); border-radius: 13px; background: var(--card); box-shadow: 0 3px 12px rgba(0,0,0,.025); }
+.memory-card h3 { margin-bottom: 6px; color: var(--text); font-size: 13px; }
+.memory-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.memory-card-heading span { flex-shrink: 0; padding: 3px 7px; border-radius: 99px; background: var(--primary-soft); color: var(--primary); font-size: 9px; font-weight: 750; }
+.memory-card p { color: var(--secondary-text); font-size: 11px; line-height: 1.6; word-break: break-word; }
+.memory-buttons { display: flex; gap: 7px; margin-top: 16px; }
+.memory-buttons button { padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--background); color: var(--secondary-text); cursor: pointer; font-size: 10px; font-weight: 650; }
+.memory-buttons button:hover { border-color: var(--primary); color: var(--primary); }
+.memory-buttons button:last-child:hover { border-color: #ef4444; color: #ef4444; }
+@media (max-width: 720px) { .memory-page { padding: 25px 18px 50px; } .memory-form { grid-template-columns: 1fr; } .memory-list { grid-template-columns: 1fr; } }

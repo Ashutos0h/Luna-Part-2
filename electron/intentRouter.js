@@ -263,6 +263,66 @@ const knownLaunchableApplications = new Map([
   ["vs code", "VS Code"], ["vscode", "VS Code"], ["code", "VS Code"],
 ]);
 
+export const CANONICAL_APPLICATIONS = new Map([
+  ["notepad", "Notepad"],
+  ["notepada", "Notepad"],
+  ["notpad", "Notepad"],
+  ["note pad", "Notepad"],
+  ["calculator", "Calculator"],
+  ["calc", "Calculator"],
+  ["chrome", "Chrome"],
+  ["chrom", "Chrome"],
+  ["chrme", "Chrome"],
+  ["crome", "Chrome"],
+  ["google chrome", "Chrome"],
+  ["edge", "Microsoft Edge"],
+  ["msedge", "Microsoft Edge"],
+  ["microsoft edge", "Microsoft Edge"],
+  ["firefox", "Firefox"],
+  ["brave", "Brave"],
+  ["word", "Word"],
+  ["msword", "Word"],
+  ["winword", "Word"],
+  ["excel", "Excel"],
+  ["powerpoint", "PowerPoint"],
+  ["spotify", "Spotify"],
+  ["youtube", "YouTube"],
+  ["paint", "Paint"],
+  ["file explorer", "File Explorer"],
+  ["explorer", "File Explorer"],
+  ["vs code", "VS Code"],
+  ["vscode", "VS Code"],
+  ["code", "VS Code"],
+]);
+
+export function resolveCanonicalApplication(rawName) {
+  if (!rawName) return null;
+  const clean = String(rawName).trim().toLowerCase();
+  if (CANONICAL_APPLICATIONS.has(clean)) {
+    return CANONICAL_APPLICATIONS.get(clean);
+  }
+  for (const [key, canonical] of CANONICAL_APPLICATIONS.entries()) {
+    if (clean === key || clean.startsWith(key) || key.startsWith(clean)) {
+      return canonical;
+    }
+  }
+  return null;
+}
+
+function getPreviousAssistantContent(history) {
+  if (!Array.isArray(history) || history.length === 0) return null;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const msg = history[i];
+    if (msg?.role === "assistant" && msg?.content && typeof msg.content === "string") {
+      const trimmed = msg.content.trim();
+      if (trimmed.length > 20 && !trimmed.startsWith("Opened") && !trimmed.startsWith("I've")) {
+        return trimmed;
+      }
+    }
+  }
+  return null;
+}
+
 const browserNames = new Map([
   ["chrome", "Chrome"], ["google chrome", "Chrome"],
   ["edge", "Microsoft Edge"], ["microsoft edge", "Microsoft Edge"],
@@ -283,7 +343,7 @@ function isClearlyInstructionalRequest(text) {
 }
 
 function generatedWriteAction(application, contentRequest) {
-  const canonicalApplication = knownLaunchableApplications.get(String(application || "").trim().toLowerCase());
+  const canonicalApplication = resolveCanonicalApplication(application) || knownLaunchableApplications.get(String(application || "").trim().toLowerCase());
   const request = cleanExplicitQuery(contentRequest);
   if (!canonicalApplication || !request) return null;
   return {
@@ -296,16 +356,35 @@ function generatedWriteAction(application, contentRequest) {
   };
 }
 
-export function routeExplicitDesktopCommand(message) {
+export function routeExplicitDesktopCommand(message, conversationHistory = []) {
   const text = String(message || "").trim();
   if (!text || text.length > 1200 || isClearlyInstructionalRequest(text)) return null;
   if (/\b(?:do not|don't|dont|never)\s+(?:open|launch|start|search|browse|google)\b/i.test(text)) return null;
 
+  // 1. Contextual follow-up: "save it to notepad" or "paste it in notepada"
+  const saveFollowUp = text.toLowerCase().match(/^(?:please\s+)?(?:save|paste|put|write|copy)\s+(?:it|this|that|the\s+(?:email|text|content|draft))\s+(?:to|in|into)\s+([a-z0-9\s]+?)\s*$/i);
+  if (saveFollowUp) {
+    const targetApp = resolveCanonicalApplication(saveFollowUp[1]);
+    if (targetApp) {
+      const priorText = getPreviousAssistantContent(conversationHistory);
+      if (priorText) {
+        return {
+          intent: "open_app_and_type",
+          actions: [{
+            type: "open_app_and_type",
+            application: targetApp,
+            text: priorText,
+          }],
+        };
+      }
+    }
+  }
+
   // Generate-first composition requests cannot use open_app_and_type because
   // that action only accepts text the user already supplied. This route keeps
   // the generation and the later, confirmation-gated paste as one workflow.
-  const generateThenWrite = /^(?:please\s+)?(?:generate|create|compose|draft|write)\s+(.+?)\s+(?:and|then)\s+(?:write|paste|put|save)\s+(?:it\s+)?(?:in|into|to)\s+([a-z0-9 ._-]{2,120})\s*[.!]?$/i;
-  const generateInApplication = /^(?:please\s+)?(?:generate|create|compose|draft|write)\s+(.+?)\s+(?:in|into|to)\s+([a-z0-9 ._-]{2,120})\s*[.!]?$/i;
+  const generateThenWrite = /^(?:please\s+)?(?:generate|create|compose|draft|write|make)\s+(.+?)(?:\s+(?:and|then)?\s*(?:write|paste|put|save)\s+(?:it\s+)?(?:in|into|to)\s+([a-z0-9 ._-]{2,120}))\s*[.!]?$/i;
+  const generateInApplication = /^(?:please\s+)?(?:generate|create|compose|draft|write|make)\s+(.+?)\s+(?:in|into|to)\s+([a-z0-9 ._-]{2,120})\s*[.!]?$/i;
   let match = text.match(generateThenWrite);
   if (match) {
     const route = generatedWriteAction(match[2], match[1]);

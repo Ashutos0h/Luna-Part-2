@@ -1,0 +1,46 @@
+.message-row { width: 100%; display: flex; align-items: flex-start; gap: 13px; padding: 2px 0; animation: messageIn .28s cubic-bezier(.22,1,.36,1); }
+.message-row.user { flex-direction: row-reverse; }
+.message-avatar { width: 34px; height: 34px; flex-shrink: 0; display: grid; place-items: center; border: 1px solid color-mix(in srgb,var(--primary) 22%,var(--border)); border-radius: 11px; background: linear-gradient(145deg,var(--primary-soft),var(--card)); color: var(--primary); font-size: 12px; font-weight: 800; box-shadow: 0 6px 18px rgba(0,0,0,.06); }
+.message-content { max-width: min(82%,760px); display: flex; flex-direction: column; align-items: flex-start; }
+.message-row.user .message-content { align-items: flex-end; }
+.message-author { display: flex; align-items: center; gap: 6px; margin: 0 2px 6px; color: var(--secondary-text); font-size: 10px; font-weight: 680; }
+.message-author em { padding: 1px 5px; border-radius: 99px; background: var(--card-muted); font-size: 8px; font-style: normal; font-weight: 600; }
+.chat-bubble { padding: 14px 17px; border: 1px solid color-mix(in srgb,var(--border) 88%,transparent); border-radius: 6px 17px 17px 17px; background: color-mix(in srgb,var(--card) 91%,transparent); color: var(--text); box-shadow: 0 8px 28px rgba(0,0,0,.055); word-break: break-word; backdrop-filter: blur(10px); }
+.chat-bubble.error { border-color: rgba(239,68,68,.28); background: rgba(239,68,68,.07); }
+.message-row.user .chat-bubble { border-color: rgba(255,255,255,.08); border-radius: 17px 6px 17px 17px; background: linear-gradient(135deg,#7e6af7,#624de0); color: white; box-shadow: 0 10px 28px var(--primary-glow); }
+.chat-bubble p { margin: 0 0 10px; white-space: pre-wrap; font-size: 13px; line-height: 1.68; }
+.chat-bubble p:last-child { margin-bottom: 0; }
+.chat-bubble h1, .chat-bubble h2, .chat-bubble h3 { margin: 14px 0 7px; color: inherit; line-height: 1.3; }
+.chat-bubble h1:first-child, .chat-bubble h2:first-child, .chat-bubble h3:first-child { margin-top: 0; }
+.chat-bubble h1 { font-size: 18px; } .chat-bubble h2 { font-size: 16px; } .chat-bubble h3 { font-size: 14px; }
+.chat-bubble ul, .chat-bubble ol { margin: 8px 0 10px; padding-left: 22px; line-height: 1.6; }
+.chat-bubble li + li { margin-top: 4px; }
+.chat-bubble blockquote { margin: 10px 0; padding: 7px 11px; border-left: 3px solid var(--primary); background: var(--card-muted); color: var(--secondary-text); }
+.chat-bubble code { padding: 2px 5px; border-radius: 5px; background: var(--card-muted); color: var(--text); font: 12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace; }
+.code-block { position: relative; max-width: 100%; margin: 10px 0; padding-top: 30px; overflow: hidden; border: 1px solid var(--border); border-radius: 9px; background: color-mix(in srgb,var(--background) 85%,black); }
+.chat-bubble .code-block pre { max-width: 100%; margin: 0; padding: 12px; overflow-x: auto; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent; }
+.chat-bubble pre code { padding: 0; background: transparent; white-space: pre; }
+.copy-code-button { position: absolute; top: 3px; right: 5px; height: 25px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--secondary-text); cursor: pointer; font-size: 9px; font-weight: 650; }
+.copy-code-button:hover { background: var(--hover); color: var(--text); }
+.chat-bubble table { display: block; max-width: 100%; margin: 10px 0; overflow-x: auto; border-collapse: collapse; font-size: 12px; }
+.chat-bubble th, .chat-bubble td { padding: 7px 9px; border: 1px solid var(--border); text-align: left; }
+.chat-bubble th { background: var(--card-muted); }
+.chat-bubble hr { margin: 14px 0; border: 0; border-top: 1px solid var(--border); }
+.markdown-link { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
+.markdown-image-placeholder { color: var(--secondary-text); font-style: italic; }
+.chat-bubble.streaming::after { content: ""; display: inline-block; width: 7px; height: 14px; margin-left: 3px; border-radius: 2px; background: var(--primary); vertical-align: -2px; animation: streamCaret .85s step-end infinite; }
+.streaming-plain-text { display: inline; white-space: pre-wrap; overflow-wrap: anywhere; }
+.message-actions { min-height: 28px; display: flex; align-items: center; gap: 3px; margin-top: 5px; opacity: 0; transform: translateY(-2px); transition: opacity .15s ease,transform .15s ease; }
+.message-row:hover .message-actions, .message-actions:focus-within { opacity: 1; }
+.message-row:hover .message-actions, .message-actions:focus-within { transform: translateY(0); }
+.message-actions button { height: 27px; padding: 0 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--secondary-text); cursor: pointer; font-size: 9px; font-weight: 670; }
+.message-actions button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.message-actions button:disabled { opacity: .4; cursor: not-allowed; }
+.message-edit-form { width: min(620px,70vw); padding: 9px; border: 1px solid var(--primary); border-radius: 12px; background: var(--card); box-shadow: 0 0 0 3px var(--primary-soft); }
+.message-edit-form textarea { width: 100%; min-height: 90px; max-height: 240px; padding: 9px; resize: vertical; border: 1px solid var(--border); border-radius: 8px; outline: 0; background: var(--background); color: var(--text); font: inherit; line-height: 1.5; }
+.message-edit-form > div { display: flex; justify-content: flex-end; gap: 6px; margin-top: 7px; }
+.message-edit-form button { height: 31px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--background); color: var(--text); cursor: pointer; font-size: 10px; font-weight: 650; }
+.message-edit-form button[type="submit"] { border-color: transparent; background: var(--primary); color: white; }
+@keyframes streamCaret { 50% { opacity: 0; } }
+@keyframes messageIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+@media (max-width: 720px) { .message-content { max-width: 84%; } .message-avatar { display: none; } .message-actions { opacity: 1; } .message-edit-form { width: 76vw; } }

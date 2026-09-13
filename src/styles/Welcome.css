@@ -1,0 +1,55 @@
+.welcome-container{
+    width:100%;
+    height:100vh;
+
+    display:flex;
+    justify-content:center;
+    align-items:center;
+
+    background:#0f172a;
+}
+
+.welcome-card{
+
+    text-align:center;
+
+}
+
+.welcome-card h1{
+
+    color:white;
+    font-size:72px;
+
+}
+
+.welcome-card h2{
+
+    color:white;
+    margin-top:15px;
+
+}
+
+.welcome-card p{
+
+    color:#cbd5e1;
+    margin:20px 0;
+
+}
+
+.start-btn{
+
+    padding:15px 35px;
+
+    border:none;
+
+    border-radius:10px;
+
+    background:#4f46e5;
+
+    color:white;
+
+    font-size:18px;
+
+    cursor:pointer;
+
+}
