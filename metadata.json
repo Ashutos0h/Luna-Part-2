@@ -1,0 +1,6 @@
+{
+  "name": "Luna",
+  "description": "Desktop AI assistant with chat, memory, and document Q&A capabilities.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,11 +1,58 @@
-<div align="center">
+# 🌙 Luna — Desktop AI Assistant
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Luna is a desktop AI assistant built with React, Electron, Vite, and Ollama.
 
-  <h1>Built with AI Studio</h2>
+## ✨ Features
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+- 🤖 Local AI chat using Ollama
+- 💬 Persistent conversations
+- 🧠 Memory functionality
+- 📄 PDF/TXT document Q&A
+- ⚙️ Persistent settings
+- 🖥️ Desktop application launching
+- 🌐 Google/browser search
+- 🔒 Privacy and conversation management
+- 📦 Windows desktop application
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## 🛠️ Tech Stack
 
-</div>
+- React
+- Electron
+- Vite
+- JavaScript
+- Ollama
+- Electron IPC
+- PDF.js
+- Electron Builder
+
+## 🚀 Getting Started
+
+Install dependencies:
+
+```bash
+npm install
+
+Start the application:
+npm run dev
+
+🤖 Ollama
+Luna uses Ollama for local AI processing.
+
+Install the required model:
+ollama pull qwen2.5:3b
+
+🔨 Build Windows Application:
+npm run dist
+
+📁 Project Structure
+Luna/
+├── electron/
+├── src/
+├── public/
+├── package.json
+├── vite.config.js
+└── README.md
+
+👨‍💻 Author
+Ashutosh Verma
+B.Tech — Computer Science & Engineering (AI)
