@@ -1,5 +1,52 @@
-Luna/release/
-Luna/node_modules/
-Luna/dist/
-Luna/.env
-Luna/*.log
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build and distribution directories
+dist/
+dist-electron/
+release/
+release-builds/
+build/
+out/
+
+# Large binaries and archives (exceed GitHub's 100MB file limit)
+*.exe
+*.zip
+*.7z
+*.tar.gz
+*.dmg
+*.deb
+*.rpm
+*.AppImage
+
+# Public generated binaries
+public/*.exe
+public/*.zip
+public/*.7z
+
+# Temporary files and logs
+*.tmp
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment and secrets
+.env
+.env.local
+.env.*.local
+*.env
+
+# Editor & OS artifacts
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

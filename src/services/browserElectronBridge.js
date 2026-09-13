@@ -45,6 +45,46 @@ Best regards,
 [Your Name]`;
 }
 
+const GREETINGS = [
+  (user, assistant) => `Hello ${user}! I'm ${assistant}. How can I help you today? Feel free to ask questions, draft emails, analyze documents, or save memories.`,
+  (user, assistant) => `Hi ${user}! ${assistant} here, great to connect with you. What are we working on right now?`,
+  (user, assistant) => `Hey ${user}! I'm ${assistant}, ready to help you plan, write, or look things up. What's on your mind?`,
+  (user, assistant) => `Hello ${user}! ${assistant} at your service. How can I assist you with your tasks today?`,
+];
+
+function getRandomGreeting(userName, assistantName) {
+  const index = Math.floor(Math.random() * GREETINGS.length);
+  return GREETINGS[index](userName, assistantName);
+}
+
+async function fetchServerAIResponse({ message, conversationHistory, userName, assistantName, memories, documentContext }) {
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message,
+        conversationHistory,
+        userName,
+        assistantName,
+        memories,
+        documentContext,
+        stream: false,
+      }),
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.responseText && typeof data.responseText === "string") {
+        return data.responseText;
+      }
+    }
+  } catch (err) {
+    console.warn("Luna server AI fetch unavailable, falling back to local reasoning:", err);
+  }
+  return null;
+}
+
 const streamListeners = new Set();
 const activeCancelledRequests = new Set();
 
@@ -95,7 +135,15 @@ export function initBrowserElectronBridge() {
         if (intent === "generate_and_type") {
           const match = trimmedMsg.match(/^(?:please\s+)?(?:generate|create|compose|draft|write|make)\s+(.+?)(?:\s+(?:and|then)?\s*(?:write|paste|put|save)\s+(?:it\s+)?(?:in|into|to)\s+.+)?$/i);
           const topic = match ? match[1] : trimmedMsg;
-          responseText = generateEmailOrDraft(topic);
+          const aiResponse = await fetchServerAIResponse({
+            message: `Write the following: ${topic}. Format cleanly with Subject and body ready to paste into an editor.`,
+            conversationHistory,
+            userName,
+            assistantName,
+            memories,
+            documentContext,
+          });
+          responseText = aiResponse || generateEmailOrDraft(topic);
         } else if (intent === "open_app_and_type") {
           responseText = "";
         } else if (intent === "open_app") {
@@ -106,7 +154,15 @@ export function initBrowserElectronBridge() {
       else if (/^(?:please\s+)?(?:generate|create|compose|draft|write|make)\s+(?:an?\s+)?(?:email|letter|message|note|draft|request)\b/i.test(trimmedMsg)) {
         intent = "normal_chat";
         actions = [];
-        responseText = generateEmailOrDraft(trimmedMsg);
+        const aiResponse = await fetchServerAIResponse({
+          message: trimmedMsg,
+          conversationHistory,
+          userName,
+          assistantName,
+          memories,
+          documentContext,
+        });
+        responseText = aiResponse || generateEmailOrDraft(trimmedMsg);
       }
       // 1. Search Web intent
       else if (/^(?:search(?:\s+the\s+web|\s+online|\s+google)?\s+for|google|look\s+up|search)\s+(.+)/i.test(trimmedMsg) && !lower.includes("in this document") && !lower.includes("in the pdf")) {
@@ -148,49 +204,77 @@ export function initBrowserElectronBridge() {
       // 4. Document Q&A
       else if (documentContext && documentContext.trim().length > 0) {
         intent = "normal_chat";
-        const docSnippet = documentContext.slice(0, 2000);
-        if (lower.includes("summarize") || lower.includes("summary") || lower.includes("what is this about")) {
-          responseText = `### Document Summary\n\nBased on the attached document, here is a concise overview:\n\n` +
-            `The document contains approximately ${documentContext.length} characters of text. Key excerpt:\n\n` +
-            `> "${docSnippet.slice(0, 350).replace(/\n+/g, " ")}..."\n\n` +
-            `Feel free to ask specific questions about any section or details in this document!`;
-        } else {
-          // Attempt to find relevant lines matching keywords
-          const keywords = trimmedMsg.toLowerCase().split(/\s+/).filter(w => w.length > 3);
-          const lines = documentContext.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-          const matchingLines = lines.filter(line => keywords.some(kw => line.toLowerCase().includes(kw))).slice(0, 5);
+        const aiResponse = await fetchServerAIResponse({
+          message: trimmedMsg,
+          conversationHistory,
+          userName,
+          assistantName,
+          memories,
+          documentContext,
+        });
 
-          if (matchingLines.length > 0) {
-            responseText = `Based on your attached document:\n\n` +
-              matchingLines.map(line => `- ${line}`).join("\n") +
-              `\n\nIs there anything specific you would like me to clarify or analyze further?`;
+        if (aiResponse) {
+          responseText = aiResponse;
+        } else {
+          const docSnippet = documentContext.slice(0, 2000);
+          if (lower.includes("summarize") || lower.includes("summary") || lower.includes("what is this about")) {
+            responseText = `### Document Summary\n\nBased on the attached document, here is a concise overview:\n\n` +
+              `The document contains approximately ${documentContext.length} characters of text. Key excerpt:\n\n` +
+              `> "${docSnippet.slice(0, 350).replace(/\n+/g, " ")}..."\n\n` +
+              `Feel free to ask specific questions about any section or details in this document!`;
           } else {
-            responseText = `Here is what I found in your attached document regarding your question:\n\n` +
-              `> ${docSnippet.slice(0, 300).replace(/\n+/g, " ")}...\n\n` +
-              `Would you like me to extract more details or summarize specific points?`;
+            // Attempt to find relevant lines matching keywords
+            const keywords = trimmedMsg.toLowerCase().split(/\s+/).filter(w => w.length > 3);
+            const lines = documentContext.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+            const matchingLines = lines.filter(line => keywords.some(kw => line.toLowerCase().includes(kw))).slice(0, 5);
+
+            if (matchingLines.length > 0) {
+              responseText = `Based on your attached document:\n\n` +
+                matchingLines.map(line => `- ${line}`).join("\n") +
+                `\n\nIs there anything specific you would like me to clarify or analyze further?`;
+            } else {
+              responseText = `Here is what I found in your attached document regarding your question:\n\n` +
+                `> ${docSnippet.slice(0, 300).replace(/\n+/g, " ")}...\n\n` +
+                `Would you like me to extract more details or summarize specific points?`;
+            }
           }
         }
       }
       // 5. General Conversation
       else {
-        if (/^(?:hi|hello|hey|greetings)\b/i.test(trimmedMsg)) {
-          responseText = `Hello ${userName}! I'm ${assistantName}. How can I assist you today? You can ask me questions, attach documents (PDF/TXT) to analyze, search the web, or save key memories.`;
-        } else if (lower.includes("who are you") || lower.includes("what can you do")) {
-          responseText = `I'm **${assistantName}**, your personal AI assistant. Here is what you can do:\n\n` +
-            `- **Chat & Brainstorm**: Ask questions, plan tasks, or discuss ideas.\n` +
-            `- **Document Q&A**: Attach TXT or PDF files to summarize or query.\n` +
-            `- **Memory System**: Say "Remember that..." to store preferences and facts locally.\n` +
-            `- **Web Search**: Ask me to search Google or browse topics online.\n` +
-            `- **Privacy Controls**: Export, import, or wipe chat history anytime in Settings & Privacy.`;
-        } else if (lower.includes("memory") && lower.includes("what") && (lower.includes("know") || lower.includes("remember"))) {
-          if (memories && memories.length > 0) {
-            responseText = `Here are the active memories I have stored for you:\n\n` +
-              memories.map(m => `- **${m.title || "Note"}**: ${m.value || m.text || ""}`).join("\n");
-          } else {
-            responseText = `I don't have any memories saved yet! You can tell me things to remember anytime by saying *"Remember that [fact]"*.`;
-          }
+        // Try server AI first for real intelligent response
+        const aiResponse = await fetchServerAIResponse({
+          message: trimmedMsg,
+          conversationHistory,
+          userName,
+          assistantName,
+          memories,
+          documentContext,
+        });
+
+        if (aiResponse) {
+          responseText = aiResponse;
         } else {
-          responseText = `Thanks for sharing that! As ${assistantName}, I'm here to help you work through ideas, analyze documents, and manage your notes. Let me know what specific task or question we should tackle next.`;
+          // Dynamic varied fallback
+          if (/^(?:hi|hello|hey|greetings|good\s+(?:morning|afternoon|evening))\b/i.test(trimmedMsg)) {
+            responseText = getRandomGreeting(userName, assistantName);
+          } else if (lower.includes("who are you") || lower.includes("what can you do")) {
+            responseText = `I'm **${assistantName}**, your personal AI assistant. Here is what you can do:\n\n` +
+              `- **Chat & Brainstorm**: Ask questions, plan tasks, or discuss ideas.\n` +
+              `- **Document Q&A**: Attach TXT or PDF files to summarize or query.\n` +
+              `- **Memory System**: Say "Remember that..." to store preferences and facts locally.\n` +
+              `- **Web Search**: Ask me to search Google or browse topics online.\n` +
+              `- **Privacy Controls**: Export, import, or wipe chat history anytime in Settings & Privacy.`;
+          } else if (lower.includes("memory") && lower.includes("what") && (lower.includes("know") || lower.includes("remember"))) {
+            if (memories && memories.length > 0) {
+              responseText = `Here are the active memories I have stored for you:\n\n` +
+                memories.map(m => `- **${m.title || "Note"}**: ${m.value || m.text || ""}`).join("\n");
+            } else {
+              responseText = `I don't have any memories saved yet! You can tell me things to remember anytime by saying *"Remember that [fact]"*.`;
+            }
+          } else {
+            responseText = `I understand you're asking about "${trimmedMsg}". As ${assistantName}, I can help you research this, draft content, or organize your thoughts. What specific aspect would you like to explore next?`;
+          }
         }
       }
 
