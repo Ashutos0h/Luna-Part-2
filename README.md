@@ -1,58 +1,61 @@
-# 🌙 Luna — Desktop AI Assistant
+# 🌙 Luna — Local AI Desktop Assistant
 
-Luna is a desktop AI assistant built with React, Electron, Vite, and Ollama.
+Luna is a privacy-first desktop AI assistant built with **Electron**, **React**, **Vite**, **Ollama** (`qwen2.5:3b`), **Model Context Protocol (MCP)**, and **UACC** desktop automation.
 
 ## ✨ Features
 
-- 🤖 Local AI chat using Ollama
-- 💬 Persistent conversations
-- 🧠 Memory functionality
-- 📄 PDF/TXT document Q&A
-- ⚙️ Persistent settings
-- 🖥️ Desktop application launching
-- 🌐 Google/browser search
-- 🔒 Privacy and conversation management
-- 📦 Windows desktop application
+- 🤖 Local LLM chat via **Ollama** (`qwen2.5:3b`) — conversations stay on-device
+- 🛠️ Tool-using intent router with **MCP** server integration and guarded **UACC** desktop automation
+- 💬 Persistent conversations & automatic safe memory extraction (filtering sensitive inputs)
+- 📄 Local PDF/TXT document Q&A via PDF.js
+- 🔒 IPC validation & automated Node.js test suite (`tests/intentRouter.test.js`)
 
 ## 🛠️ Tech Stack
 
-- React
-- Electron
-- Vite
-- JavaScript
-- Ollama
-- Electron IPC
-- PDF.js
-- Electron Builder
+- **Desktop & IPC:** Electron, Express, Electron Builder
+- **Frontend:** React 19, Vite, CSS
+- **AI & Tools:** Ollama (`qwen2.5:3b`), Model Context Protocol SDK (`@modelcontextprotocol/sdk`), UACC
+- **Testing & Linting:** `node:test`, ESLint
 
 ## 🚀 Getting Started
 
-Install dependencies:
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
 
-```bash
-npm install
+2. Pull the local Ollama model:
+   ```bash
+   ollama pull qwen2.5:3b
+   ```
 
-Start the application:
-npm run dev
+3. Start in development mode:
+   ```bash
+   npm run dev
+   ```
 
-🤖 Ollama
-Luna uses Ollama for local AI processing.
+4. Run the intent-router test suite:
+   ```bash
+   node --test
+   ```
 
-Install the required model:
-ollama pull qwen2.5:3b
+5. Build the Windows desktop bundle:
+   ```bash
+   npm run dist
+   ```
 
-🔨 Build Windows Application:
-npm run dist
+## 📁 Project Structure
 
-📁 Project Structure
+```text
 Luna/
-├── electron/
-├── src/
-├── public/
-├── package.json
-├── vite.config.js
-└── README.md
+├── electron/       # Main process, preload IPC, intent router, MCP/UACC client & policy
+├── src/            # React UI, chat/memory/privacy pages, services
+├── tests/          # Automated Node.js tests for routing, validation, and guardrails
+├── scripts/        # Intent-check helper scripts
+├── server.ts       # Express dev/proxy server
+└── package.json
+```
 
-👨‍💻 Author
-Ashutosh Verma
-B.Tech — Computer Science & Engineering (AI)
+## 👨‍💻 Author
+
+Ashutosh Verma — B.Tech Computer Science & Engineering
