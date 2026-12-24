@@ -111,7 +111,7 @@ async function startServer() {
     });
   });
 
-  // Local Ollama chat endpoint
+  // Local Ollama chat endpoint (supports live NDJSON streaming)
   app.post("/api/chat", async (req, res) => {
     const {
       message,
@@ -122,6 +122,7 @@ async function startServer() {
       memories = [],
       documentContext = "",
       aiModel = "qwen2.5:3b",
+      performanceMode = "fast",
       stream = false,
     } = req.body;
 
@@ -129,62 +130,140 @@ async function startServer() {
       return res.status(400).json({ error: "Message is required" });
     }
 
+    const mode = ["fast", "balanced", "quality"].includes(String(performanceMode).toLowerCase())
+      ? String(performanceMode).toLowerCase()
+      : "fast";
+    const hasDoc = Boolean(documentContext && typeof documentContext === "string" && documentContext.trim().length > 0);
+    // Keep num_ctx aligned with Ollama's 4096 default so toggling Document Mode
+    // or switching performance modes never forces a multi-second llama-server reload.
+    const numCtx = 4096;
+    const numPredict = mode === "fast" ? (hasDoc ? 420 : 280) : (mode === "quality" ? 1024 : 600);
+
     const { running } = await checkOllama();
 
     if (running) {
-      try {
-        let systemInstruction =
-          systemPrompt ||
-          `You are ${assistantName}, a private, offline AI assistant running locally via Ollama.
+      const currentDate = new Date().toISOString().slice(0, 10);
+      let systemInstruction =
+        systemPrompt ||
+        `You are ${assistantName}, a private, offline AI assistant running locally via Ollama.
 The user's name is ${userName}.
-Always address the user warmly when greeting them, vary your tone naturally, and answer questions accurately, thoroughly, and politely.
-Never repeat the exact same static canned greeting every turn.`;
+Date: ${currentDate}.
+Active local Ollama model: ${aiModel}.
+Be concise, clear, and helpful by default. Use Markdown when useful, and never repeat static canned greetings.
+If asked which AI model you are using, state clearly and truthfully that you are running locally via Ollama using "${aiModel}" (never say the model name is hidden or undisclosed).
+Your offline training knowledge does not include live or recent events (2025–${currentDate.slice(0, 4)}). If you are uncertain about winners, current officeholders, scores, or recent seasons/news, do not guess—state clearly that you lack live web access and suggest searching the web.`;
 
-        if (Array.isArray(memories) && memories.length > 0) {
-          const memText = memories
-            .map((m: any) => `- ${m.title || "Note"}: ${m.value || m.text || ""}`)
-            .join("\n");
-          systemInstruction += `\n\nUser Stored Memories:\n${memText}`;
+      if (Array.isArray(memories) && memories.length > 0) {
+        const memText = memories
+          .slice(-6)
+          .map((m: any) => `- ${m.title || "Note"}: ${m.value || m.text || ""}`)
+          .join("\n");
+        systemInstruction += `\n\nUser Stored Memories:\n${memText}`;
+      }
+
+      if (hasDoc) {
+        systemInstruction += `\n\nAttached Document Content:\n${documentContext.slice(0, numCtx >= 4096 ? 12000 : 6000)}`;
+      }
+
+      const messages: ChatMessage[] = [
+        { role: "system", content: systemInstruction },
+      ];
+
+      if (Array.isArray(conversationHistory)) {
+        const historyFiltered = conversationHistory
+          .filter((msg: any) => msg && msg.content && typeof msg.content === "string")
+          .slice(-8);
+
+        for (const item of historyFiltered) {
+          messages.push({
+            role: item.role === "assistant" ? "assistant" : "user",
+            content: String(item.content).slice(0, 3000),
+          });
         }
+      }
 
-        if (documentContext && typeof documentContext === "string" && documentContext.trim().length > 0) {
-          systemInstruction += `\n\nAttached Document Content:\n${documentContext.slice(0, 15000)}`;
-        }
+      messages.push({ role: "user", content: message });
 
-        const messages: ChatMessage[] = [
-          { role: "system", content: systemInstruction },
-        ];
+      const ollamaPayload = {
+        model: aiModel,
+        messages,
+        stream: Boolean(stream),
+        think: mode === "quality",
+        keep_alive: "30m",
+        options: {
+          temperature: mode === "fast" ? 0.25 : 0.35,
+          top_p: 0.9,
+          repeat_penalty: 1.08,
+          num_ctx: numCtx,
+          num_predict: numPredict,
+        },
+      };
 
-        if (Array.isArray(conversationHistory)) {
-          const historyFiltered = conversationHistory
-            .filter((msg: any) => msg && msg.content && typeof msg.content === "string")
-            .slice(-10);
+      if (stream) {
+        const controller = new AbortController();
+        req.on("close", () => controller.abort());
 
-          for (const item of historyFiltered) {
-            messages.push({
-              role: item.role === "assistant" ? "assistant" : "user",
-              content: String(item.content),
-            });
+        try {
+          const ollamaRes = await axios.post(
+            `${OLLAMA_HOST}/api/chat`,
+            ollamaPayload,
+            {
+              responseType: "stream",
+              timeout: 120000,
+              signal: controller.signal,
+            }
+          );
+
+          res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+          res.setHeader("Cache-Control", "no-cache");
+          res.setHeader("X-Accel-Buffering", "no");
+
+          let buffer = "";
+          const emitChunk = (line: string) => {
+            if (!line.trim()) return;
+            try {
+              const parsed = JSON.parse(line);
+              const delta = String(parsed?.message?.content || "");
+              const done = Boolean(parsed?.done);
+              if (delta || done) {
+                res.write(`${JSON.stringify({ delta, done, provider: "local_ollama" })}\n`);
+              }
+            } catch {
+              // ignore partial/malformed chunk
+            }
+          };
+
+          for await (const chunk of ollamaRes.data) {
+            buffer += chunk.toString();
+            const lines = buffer.split("\n");
+            buffer = lines.pop() || "";
+            lines.forEach(emitChunk);
+          }
+          emitChunk(buffer);
+          return res.end();
+        } catch (ollamaErr: any) {
+          if (controller.signal.aborted) {
+            return res.end();
+          }
+          console.warn("Local Ollama stream error:", ollamaErr.message);
+          if (res.headersSent) {
+            return res.end();
           }
         }
+      } else {
+        try {
+          const ollamaRes = await axios.post(
+            `${OLLAMA_HOST}/api/chat`,
+            ollamaPayload,
+            { timeout: 120000 }
+          );
 
-        messages.push({ role: "user", content: message });
-
-        const ollamaRes = await axios.post(
-          `${OLLAMA_HOST}/api/chat`,
-          {
-            model: aiModel,
-            messages,
-            stream: false,
-          },
-          { timeout: 60000 }
-        );
-
-        const responseText = ollamaRes.data?.message?.content || "";
-        return res.json({ responseText, provider: "local_ollama" });
-      } catch (ollamaErr: any) {
-        console.warn("Local Ollama chat error:", ollamaErr.message);
-        // Fallback to local response engine below if local Ollama errored during generation
+          const responseText = ollamaRes.data?.message?.content || "";
+          return res.json({ responseText, provider: "local_ollama" });
+        } catch (ollamaErr: any) {
+          console.warn("Local Ollama chat error:", ollamaErr.message);
+          // Fallback to local response engine below if local Ollama errored during generation
+        }
       }
     }
 
@@ -196,6 +275,12 @@ Never repeat the exact same static canned greeting every turn.`;
       memories,
       documentContext
     );
+
+    if (stream) {
+      res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+      res.write(`${JSON.stringify({ delta: previewResponse, done: true, provider: "local_preview" })}\n`);
+      return res.end();
+    }
 
     return res.json({
       responseText: previewResponse,
@@ -235,6 +320,23 @@ Never repeat the exact same static canned greeting every turn.`;
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Luna local-model server running on http://localhost:${PORT}`);
+    // Pre-warm the default local model asynchronously so the first chat turn
+    // does not pay a cold llama-server load penalty.
+    void (async () => {
+      try {
+        const { running, models } = await checkOllama();
+        if (!running) return;
+        const warmModel = models.find((m) => m.startsWith("qwen2.5:3b")) || models[0];
+        if (!warmModel) return;
+        await axios.post(
+          `${OLLAMA_HOST}/api/generate`,
+          { model: warmModel, stream: false, keep_alive: "30m", options: { num_ctx: 4096 } },
+          { timeout: 60000 }
+        );
+      } catch {
+        // ignore warmup errors in preview server
+      }
+    })();
   });
 }
 

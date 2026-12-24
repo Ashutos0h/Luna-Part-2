@@ -58,6 +58,7 @@ function Sidebar({
   const [searchOpen, setSearchOpen] = useState(false);
   const profileMenuRef = useRef(null);
   const searchInputRef = useRef(null);
+  const showWebDownloads = typeof window !== "undefined" && Boolean(window.electronAPI?.isWebPreview);
 
   const visibleConversations = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -299,35 +300,39 @@ function Sidebar({
                 <span>{item.label}</span>
               </button>
             ))}
-            <div className="profile-menu-divider" />
-            <a
-              href="/api/download/exe"
-              download="Luna.exe"
-              className="profile-menu-item"
-              role="menuitem"
-              title="Download Windows executable (Luna.exe)"
-            >
-              <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
-              <span>Download Luna.exe</span>
-            </a>
-            <a
-              href="/api/download/zip"
-              download="Luna-Windows-x64.zip"
-              className="profile-menu-item"
-              role="menuitem"
-              title="Download full portable package with all Windows dependencies"
-            >
-              <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-                <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-                <line x1="12" y1="22.08" x2="12" y2="12" />
-              </svg>
-              <span>Download Portable (.zip)</span>
-            </a>
+            {showWebDownloads && (
+              <>
+                <div className="profile-menu-divider" />
+                <a
+                  href="/api/download/exe"
+                  download="Luna.exe"
+                  className="profile-menu-item"
+                  role="menuitem"
+                  title="Download Windows executable (Luna.exe)"
+                >
+                  <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  <span>Download Luna.exe</span>
+                </a>
+                <a
+                  href="/api/download/zip"
+                  download="Luna-Windows-x64.zip"
+                  className="profile-menu-item"
+                  role="menuitem"
+                  title="Download full portable package with all Windows dependencies"
+                >
+                  <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                    <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                    <line x1="12" y1="22.08" x2="12" y2="12" />
+                  </svg>
+                  <span>Download Portable (.zip)</span>
+                </a>
+              </>
+            )}
             <div className="profile-menu-divider" />
             <button
               type="button"

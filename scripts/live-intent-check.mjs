@@ -11,6 +11,9 @@ import {
 
 const cases = [
   { prompt: "tell me the best eye doctors in Delhi", expected: "search_web" },
+  { prompt: "who won bigboss hindi 2026", expected: "search_web" },
+  { prompt: "who won bigboss hindi", expected: "search_web" },
+  { prompt: "i want to know which model you are using", expected: "normal_chat" },
   { prompt: "explain recursion with an example", expected: "normal_chat" },
   { prompt: "how do I open Chrome?", expected: "normal_chat" },
   { prompt: "open Chrome", expected: "open_app" },
@@ -36,7 +39,7 @@ for (const testCase of cases) {
       body: JSON.stringify({
         model: INTENT_ROUTER_MODEL,
         messages: [
-          { role: "system", content: INTENT_ROUTER_SYSTEM_PROMPT },
+          { role: "system", content: `Current Date: ${new Date().toISOString().slice(0, 10)}\n${INTENT_ROUTER_SYSTEM_PROMPT}` },
           { role: "user", content: testCase.prompt },
         ],
         tools: [getNormalChatTool(true), ...getIntentTools(true)],

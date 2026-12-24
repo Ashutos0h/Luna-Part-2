@@ -10,7 +10,7 @@
 .privacy-control-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
 .privacy-control-row > div { min-width: 0; }
 .privacy-switch { position: relative; width: 42px; height: 24px; flex-shrink: 0; cursor: pointer; }
-.privacy-switch input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.privacy-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
 .privacy-switch span { position: absolute; inset: 0; border-radius: 99px; background: var(--border-strong); transition: .18s ease; }
 .privacy-switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: white; box-shadow: 0 2px 6px rgba(0,0,0,.2); transition: .18s ease; }
 .privacy-switch input:checked + span { background: var(--primary); }

@@ -233,8 +233,14 @@ test("fast conversational routing bypasses the model only when no tool may be ne
     routeClearlyConversationalIntent("Explain recursion with a small example.", true),
     { intent: "normal_chat", actions: [] }
   );
+  assert.deepEqual(
+    routeClearlyConversationalIntent("I want to know which model you are using", true),
+    { intent: "normal_chat", actions: [] }
+  );
   assert.equal(routeClearlyConversationalIntent("Open Chrome", true), null);
   assert.equal(routeClearlyConversationalIntent("Tell me the best eye doctors in Delhi", true), null);
+  assert.equal(routeClearlyConversationalIntent("who won bigboss hindi 2026", true), null);
+  assert.equal(routeClearlyConversationalIntent("who won bigboss hindi", true), null);
   assert.equal(routeClearlyConversationalIntent("How do I open Chrome?", true), null);
   assert.equal(routeClearlyConversationalIntent("Click the Save button", true), null);
   assert.equal(routeClearlyConversationalIntent("Type hello in the active window", true), null);

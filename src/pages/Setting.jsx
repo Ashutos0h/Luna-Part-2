@@ -80,32 +80,20 @@ function Setting({ onSettingsSaved, onThemeChange }) {
     } = e.target;
 
 
-    setSettings((prev) => {
-
-      const updatedSettings = {
-
-        ...prev,
-
-        [name]: value,
-
-      };
+    setSettings((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
 
 
-      // Theme changes are visual preferences, so apply them as soon as the
-      // user picks an option instead of waiting for the Save button.
-      if (
-        name === "theme" &&
-        onThemeChange
-      ) {
-
-        onThemeChange(value);
-
-      }
-
-
-      return updatedSettings;
-
-    });
+    // Theme changes are visual preferences, so apply them as soon as the
+    // user picks an option instead of waiting for the Save button.
+    if (
+      name === "theme" &&
+      onThemeChange
+    ) {
+      onThemeChange(value);
+    }
 
 
     if (name === "aiModel") void requestModelDownload(value);
@@ -689,22 +677,18 @@ function Setting({ onSettingsSaved, onThemeChange }) {
       <div className="button-group">
 
         <button
-
+          type="button"
           className="save-btn"
-
           onClick={handleSave}
-
         >
           Save Settings
         </button>
 
 
         <button
-
+          type="button"
           className="reset-btn"
-
           onClick={handleReset}
-
         >
           Reset Settings
         </button>

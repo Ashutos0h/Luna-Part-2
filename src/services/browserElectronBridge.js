@@ -57,30 +57,107 @@ function getRandomGreeting(userName, assistantName) {
   return GREETINGS[index](userName, assistantName);
 }
 
-async function fetchServerAIResponse({ message, conversationHistory, userName, assistantName, memories, documentContext }) {
+const activeAbortControllers = new Map();
+
+function normalizeServerHistory(conversationHistory) {
+  if (!Array.isArray(conversationHistory)) return [];
+  return conversationHistory
+    .filter((msg) => msg && (msg.content || msg.text))
+    .slice(-8)
+    .map((msg) => ({
+      role: msg.role || (msg.sender === "assistant" ? "assistant" : "user"),
+      content: String(msg.content || msg.text || "").slice(0, 3000),
+    }));
+}
+
+async function fetchServerAIResponse({
+  message,
+  conversationHistory,
+  userName,
+  assistantName,
+  memories,
+  documentContext,
+  aiModel = "qwen2.5:3b",
+  performanceMode = "fast",
+  requestId,
+  onDelta,
+}) {
+  const controller = new AbortController();
+  if (requestId) activeAbortControllers.set(requestId, controller);
+
   try {
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
       body: JSON.stringify({
         message,
-        conversationHistory,
+        conversationHistory: normalizeServerHistory(conversationHistory),
         userName,
         assistantName,
         memories,
         documentContext,
-        stream: false,
+        aiModel,
+        performanceMode,
+        stream: Boolean(onDelta),
       }),
     });
 
-    if (res.ok) {
-      const data = await res.json();
-      if (data?.responseText && typeof data.responseText === "string") {
-        return data.responseText;
+    if (!res.ok) return null;
+
+    if (onDelta && res.body) {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let fullText = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          try {
+            const parsed = JSON.parse(line);
+            if (parsed.delta) {
+              fullText += parsed.delta;
+              onDelta(parsed.delta);
+            }
+          } catch {
+            // ignore partial chunk
+          }
+        }
       }
+
+      if (buffer.trim()) {
+        try {
+          const parsed = JSON.parse(buffer);
+          if (parsed.delta) {
+            fullText += parsed.delta;
+            onDelta(parsed.delta);
+          }
+        } catch {
+          // ignore trailing partial
+        }
+      }
+
+      return fullText ? { text: fullText, streamed: true } : null;
+    }
+
+    const data = await res.json();
+    if (data?.responseText && typeof data.responseText === "string") {
+      return { text: data.responseText, streamed: false };
     }
   } catch (err) {
+    if (err?.name === "AbortError") {
+      return { text: "Generation stopped.", streamed: true, aborted: true };
+    }
     console.warn("Luna server AI fetch unavailable, falling back to local reasoning:", err);
+  } finally {
+    if (requestId) activeAbortControllers.delete(requestId);
   }
   return null;
 }
@@ -94,6 +171,8 @@ export function initBrowserElectronBridge() {
   }
 
   window.electronAPI = {
+    isWebPreview: true,
+
     // ========================================================
     // AI Chat & Assistant
     // ========================================================
@@ -103,6 +182,8 @@ export function initBrowserElectronBridge() {
         documentContext = "",
         memories = [],
         conversationHistory = [],
+        aiModel: requestedModel,
+        performanceMode: requestedPerformanceMode,
         requestId = `req-${Date.now()}`,
       } = data || {};
 
@@ -111,13 +192,17 @@ export function initBrowserElectronBridge() {
       const trimmedMsg = String(message).trim();
       const lower = trimmedMsg.toLowerCase();
 
-      // Retrieve saved settings for assistant tone & user name
+      // Retrieve saved settings for assistant tone, user name, and model preferences
       let userName = "there";
       let assistantName = "Luna";
+      let aiModel = requestedModel || "qwen2.5:3b";
+      let performanceMode = requestedPerformanceMode || "fast";
       try {
         const saved = JSON.parse(localStorage.getItem("luna_settings") || "{}");
         if (saved.userName) userName = saved.userName;
         if (saved.assistantName) assistantName = saved.assistantName;
+        if (!requestedModel && saved.aiModel) aiModel = saved.aiModel;
+        if (!requestedPerformanceMode && saved.performanceMode) performanceMode = saved.performanceMode;
       } catch {
         // ignore
       }
@@ -125,6 +210,18 @@ export function initBrowserElectronBridge() {
       let intent = "normal_chat";
       let actions = [];
       let responseText;
+      let alreadyStreamed = false;
+
+      const emitStreamDelta = (delta) => {
+        if (!delta || activeCancelledRequests.has(requestId)) return;
+        for (const listener of streamListeners) {
+          try {
+            listener({ requestId, delta });
+          } catch {
+            // ignore listener errors
+          }
+        }
+      };
 
       // Intent detection
       // Check explicit desktop command first (including generate_and_type, open_app_and_type, open_app)
@@ -142,8 +239,13 @@ export function initBrowserElectronBridge() {
             assistantName,
             memories,
             documentContext,
+            aiModel,
+            performanceMode,
+            requestId,
+            onDelta: emitStreamDelta,
           });
-          responseText = aiResponse || generateEmailOrDraft(topic);
+          responseText = aiResponse?.text || generateEmailOrDraft(topic);
+          alreadyStreamed = Boolean(aiResponse?.streamed);
         } else if (intent === "open_app_and_type") {
           responseText = "";
         } else if (intent === "open_app") {
@@ -161,13 +263,31 @@ export function initBrowserElectronBridge() {
           assistantName,
           memories,
           documentContext,
+          aiModel,
+          performanceMode,
+          requestId,
+          onDelta: emitStreamDelta,
         });
-        responseText = aiResponse || generateEmailOrDraft(trimmedMsg);
+        responseText = aiResponse?.text || generateEmailOrDraft(trimmedMsg);
+        alreadyStreamed = Boolean(aiResponse?.streamed);
       }
       // 1. Search Web intent
-      else if (/^(?:search(?:\s+the\s+web|\s+online|\s+google)?\s+for|google|look\s+up|search)\s+(.+)/i.test(trimmedMsg) && !lower.includes("in this document") && !lower.includes("in the pdf")) {
+      else if (
+        (!documentContext || !documentContext.trim()) &&
+        !lower.includes("in this document") &&
+        !lower.includes("in the pdf") &&
+        (
+          /^(?:search(?:\s+the\s+web|\s+online|\s+google)?\s+for|google|look\s+up|search)\s+(.+)/i.test(trimmedMsg) ||
+          (/\b(?:who\s+won|winner|winners|today(?:'s)?\s+weather|weather\s+(?:today|in|for)|latest\s+(?:news|winner|score|price)|current\s+(?:weather|price|score|leader|ceo|president|prime\s+minister)|live\s+score|nearby|near\s+me)\b/i.test(trimmedMsg) && !/\b(?:code|react|javascript|python|css|html|model\s+are\s+you)\b/i.test(trimmedMsg)) ||
+          (/\b202[5-9]\b|\b203\d\b/.test(trimmedMsg) && /\b(?:who|what|won|winner|latest|news|score|result|election|season|price|weather)\b/i.test(trimmedMsg))
+        )
+      ) {
         const searchMatch = trimmedMsg.match(/^(?:search(?:\s+the\s+web|\s+online|\s+google)?\s+for|google|look\s+up|search)\s+(.+)/i);
-        const query = searchMatch[1].trim().replace(/[.?]+$/, "");
+        const query = (searchMatch
+          ? searchMatch[1]
+          : trimmedMsg.replace(/^(?:please\s+)?(?:can|could|would)\s+you\s+(?:tell\s+me|check|find)\s+/i, ""))
+          .trim()
+          .replace(/[.?]+$/, "");
         intent = "search_web";
         actions = [{ type: "search_web", query, engine: "google" }];
         responseText = `I've prepared a web search for **"${query}"** in your browser.`;
@@ -211,10 +331,15 @@ export function initBrowserElectronBridge() {
           assistantName,
           memories,
           documentContext,
+          aiModel,
+          performanceMode,
+          requestId,
+          onDelta: emitStreamDelta,
         });
 
-        if (aiResponse) {
-          responseText = aiResponse;
+        if (aiResponse?.text) {
+          responseText = aiResponse.text;
+          alreadyStreamed = Boolean(aiResponse.streamed);
         } else {
           const docSnippet = documentContext.slice(0, 2000);
           if (lower.includes("summarize") || lower.includes("summary") || lower.includes("what is this about")) {
@@ -242,7 +367,7 @@ export function initBrowserElectronBridge() {
       }
       // 5. General Conversation
       else {
-        // Try server AI first for real intelligent response
+        // Try server AI first for real intelligent streaming response
         const aiResponse = await fetchServerAIResponse({
           message: trimmedMsg,
           conversationHistory,
@@ -250,10 +375,15 @@ export function initBrowserElectronBridge() {
           assistantName,
           memories,
           documentContext,
+          aiModel,
+          performanceMode,
+          requestId,
+          onDelta: emitStreamDelta,
         });
 
-        if (aiResponse) {
-          responseText = aiResponse;
+        if (aiResponse?.text) {
+          responseText = aiResponse.text;
+          alreadyStreamed = Boolean(aiResponse.streamed);
         } else {
           // Dynamic varied fallback
           if (/^(?:hi|hello|hey|greetings|good\s+(?:morning|afternoon|evening))\b/i.test(trimmedMsg)) {
@@ -278,22 +408,9 @@ export function initBrowserElectronBridge() {
         }
       }
 
-      // Simulate streaming chunks if listeners are registered
-      if (streamListeners.size > 0 && !activeCancelledRequests.has(requestId)) {
-        const words = responseText.split(" ");
-        for (let i = 0; i < words.length; i++) {
-          if (activeCancelledRequests.has(requestId)) break;
-          const word = words[i] + (i === words.length - 1 ? "" : " ");
-          for (const listener of streamListeners) {
-            try {
-              listener({ requestId, delta: word });
-            } catch {
-              // ignore listener errors
-            }
-          }
-          // Micro-delay between chunks for smooth typing effect
-          await new Promise(r => setTimeout(r, 15));
-        }
+      // Emit local fallback text immediately without artificial word-by-word slowdown
+      if (!alreadyStreamed && responseText && streamListeners.size > 0 && !activeCancelledRequests.has(requestId)) {
+        emitStreamDelta(responseText);
       }
 
       return {
@@ -306,6 +423,7 @@ export function initBrowserElectronBridge() {
     cancelChatRequest: async (requestId) => {
       if (requestId) {
         activeCancelledRequests.add(requestId);
+        activeAbortControllers.get(requestId)?.abort();
       }
       return { success: true };
     },

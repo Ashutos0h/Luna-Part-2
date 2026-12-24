@@ -3,7 +3,7 @@ export const INTENT_ROUTER_MODEL = "qwen2.5:3b";
 export const INTENT_ROUTER_SYSTEM_PROMPT = `You are Luna's dedicated intent router. Infer the user's meaning from the current request and recent context, then select exactly one primary tool. Never answer the request yourself.
 
 DECISION POLICY:
-- search_web: current, local, nearby, best/recommended providers, live news, prices, schedules, weather, or an explicit request to search/browse.
+- search_web: current, local, nearby, best/recommended providers, live news, prices, schedules, weather, recent or current-year events (2025 onward), sports/show/award winners ("who won ..."), current leaders/CEOs, or an explicit request to search/browse.
 - open_website: only when the user wants a specific named website opened. Do not use it merely because a useful webpage exists.
 - open_common_folder: only when the user wants a standard Windows folder opened.
 - open_application: only when the user explicitly wants installed software launched.
@@ -13,11 +13,12 @@ DECISION POLICY:
 - click_desktop_element: only when Advanced desktop control is enabled and the user explicitly asks to click a visible, named element in the currently open application.
 - type_into_active_application: only when Advanced desktop control is enabled and the user explicitly asks to type exact supplied text into the currently focused application.
 - save_memory: when the current message's main purpose is to remember a stable, useful, non-sensitive user fact.
-- respond_normally: explanations, writing, coding, advice, troubleshooting, memory recall, and all other ordinary conversation.
+- respond_normally: explanations, writing, coding, advice, troubleshooting, memory recall, model identity questions, and all other ordinary conversation.
 
 IMPORTANT BOUNDARIES:
 - "How do I open Chrome?" is respond_normally; "Open Chrome" is open_application.
-- "Explain recursion" is respond_normally; never open a website to answer it.
+- "Explain recursion" or "Which model are you using?" is respond_normally; never open a website to answer it.
+- "Who won Bigg Boss Hindi 2026?" or "Who won Bigg Boss Hindi?" is search_web because recent or real-world competition winners require live web results.
 - "What did I tell you about my project?" is respond_normally and must never create a new memory.
 - "Open Notepad and write hello" is open_application_and_type with text exactly "hello".
 - "Write a short story about space in Notepad" is generate_content_and_type. Generate the content immediately and paste it into the application.
@@ -33,7 +34,7 @@ export const intentTools = [
     type: "function",
     function: {
       name: "search_web",
-      description: "Open a web search in the user's default browser. Use when the user wants to search/browse/Google something, or needs current local results such as doctors, restaurants, news, prices, schedules, or nearby services.",
+      description: "Open a web search in the user's default browser. Use when the user wants to search/browse/Google something, asks about recent events or years (2025+), competition/show/award winners, current leaders, or needs current local results such as doctors, restaurants, news, prices, schedules, or nearby services.",
       parameters: {
         type: "object",
         required: ["query"],
@@ -237,7 +238,10 @@ export function routeClearlyConversationalIntent(message, allowAutoMemory) {
     /\b(?:type|paste|enter|write)\b.{0,80}\b(?:notepad|word|excel|chrome|browser|application|app)\b/i.test(text) ||
     /\b(?:type|paste|enter|write)\b[\s\S]{0,100}\b(?:active|current|focused)\s+(?:window|app|application)\b/i.test(text) ||
     /\b(?:notepad|note pad|word|excel|chrome|chrme|edge|browser|application|app)\b[\s\S]{0,160}\b(?:type|paste|enter|write)\b/i.test(text) ||
-    /\b(?:latest|current|today|nearby|near me|weather|news|price|schedule|best|recommended)\b/i.test(text);
+    /\b(?:latest|current|currently|recent|recently|today|yesterday|this\s+(?:week|month|year)|upcoming|nearby|near\s+me|weather|news|price|schedule|best|recommended|live|score|scores|standing|standings|election|result|results|box\s+office|release\s+date)\b/i.test(text) ||
+    /\b(?:who\s+won|winner|winners|champion|champions)\b/i.test(text) ||
+    /\bwho\s+is\s+(?:the\s+)?(?:current|new|present)\b/i.test(text) ||
+    /\b202[5-9]\b|\b203\d\b/.test(text);
 
   if (mayNeedDesktopAction) return null;
 
