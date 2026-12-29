@@ -21,7 +21,7 @@ import {
 } from "../services/documentService";
 import { executeIntentActions } from "../services/intentActionService";
 
-const starterActions = [
+const buildStarterActions = (assistantName = "Luna") => [
   {
     title: "Search the web",
     description: "Find current information and local recommendations",
@@ -37,7 +37,7 @@ const starterActions = [
   {
     title: "Use my desktop",
     description: "Open apps, folders, websites, or type text safely",
-    prompt: "Open Notepad and write Hello from Luna",
+    prompt: `Open Notepad and write Hello from ${assistantName}`,
     icon: "desktop",
   },
   {
@@ -109,14 +109,23 @@ function Chat({
   const shouldStickToBottomRef = useRef(true);
   const pendingStreamTextRef = useRef("");
   const streamFlushTimerRef = useRef(null);
+  const isMountedRef = useRef(true);
+  const inFlightRequestRef = useRef(null);
 
-  useEffect(() => () => {
-    if (streamFlushTimerRef.current) {
-      window.clearTimeout(streamFlushTimerRef.current);
-    }
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (streamFlushTimerRef.current) {
+        window.clearTimeout(streamFlushTimerRef.current);
+        streamFlushTimerRef.current = null;
+      }
+      pendingStreamTextRef.current = "";
+    };
   }, []);
 
   function queueStreamChunk(requestId, delta) {
+    if (!isMountedRef.current || inFlightRequestRef.current !== requestId) return;
     pendingStreamTextRef.current += delta;
     if (streamFlushTimerRef.current) return;
 
@@ -127,7 +136,7 @@ function Chat({
       pendingStreamTextRef.current = "";
       streamFlushTimerRef.current = null;
 
-      if (!bufferedText) return;
+      if (!bufferedText || !isMountedRef.current) return;
       updateActivity((current) => (
         current.requestId === requestId
           ? { ...current, streamingText: current.streamingText + bufferedText }
@@ -186,19 +195,25 @@ function Chat({
 
 
   async function handleStopGeneration() {
-    const activeRequestId = activity?.requestId;
+    const activeRequestId = activity?.requestId || inFlightRequestRef.current;
     if (!activeRequestId) return;
+    pendingStreamTextRef.current = "";
+    if (streamFlushTimerRef.current) {
+      window.clearTimeout(streamFlushTimerRef.current);
+      streamFlushTimerRef.current = null;
+    }
     await cancelMessage(activeRequestId);
   }
 
 
   function isErrorResponse(text) {
-    return /^(?:Unable to connect|Something went wrong|Ollama is installed but|The model is taking longer|The .+ model is not ready|The model returned an empty response)/i
+    return /^(?:Please enter a message\.|Unable to connect|Something went wrong|Ollama is installed but|The model is taking longer|The .+ model is not ready|The model returned an empty response)/i
       .test(String(text || "").trim());
   }
 
 
   async function generateAssistantResponse(text, baseMessages) {
+    if (inFlightRequestRef.current) return;
     shouldStickToBottomRef.current = true;
     setShowScrollButton(false);
     pendingStreamTextRef.current = "";
@@ -209,6 +224,7 @@ function Chat({
     updateMessages(baseMessages);
 
     const requestId = createId("chat");
+    inFlightRequestRef.current = requestId;
     updateActivity({
       loading: true,
       generating: true,
@@ -241,6 +257,10 @@ ${document.content}
           allowAutoMemory: settings?.autoMemory !== false,
           performanceMode: settings?.performanceMode || "fast",
           desktopControlEnabled: settings?.desktopControlEnabled === true,
+          userName: settings?.userName || "User",
+          assistantName: settings?.assistantName || "Luna",
+          language: settings?.language || "English",
+          profession: settings?.profession || "Student",
           onChunk: (delta) => queueStreamChunk(requestId, delta),
         }
       );
@@ -320,7 +340,7 @@ ${document.content}
           id: createId("assistant"),
           sender: "assistant",
           text: reply,
-          error: actionFailed || isErrorResponse(reply),
+          error: actionFailed || Boolean(response.isError) || isErrorResponse(reply),
           kind: messageKind,
           intent: response.intent,
         },
@@ -338,6 +358,9 @@ ${document.content}
         },
       ]);
     } finally {
+      if (inFlightRequestRef.current === requestId) {
+        inFlightRequestRef.current = null;
+      }
       pendingStreamTextRef.current = "";
       if (streamFlushTimerRef.current) {
         window.clearTimeout(streamFlushTimerRef.current);
@@ -510,7 +533,7 @@ ${document.content}
         {isFreshConversation && (
           <section className="chat-welcome" aria-labelledby="welcome-title">
             <div className="welcome-orb" aria-hidden="true">
-              <span>L</span><i /><i />
+              <span>{(settings?.assistantName || "L").charAt(0).toUpperCase()}</span><i /><i />
             </div>
             <p className="welcome-eyebrow">Your private desktop intelligence</p>
             <h1 id="welcome-title">Good to see you, {settings?.userName || "there"}.</h1>
@@ -518,7 +541,7 @@ ${document.content}
               Ask a question, explore a document, search the web, or let {settings?.assistantName || "Luna"} help with your desktop.
             </p>
             <div className="starter-grid">
-              {starterActions.map((action) => (
+              {buildStarterActions(settings?.assistantName || "Luna").map((action) => (
                 <button key={action.title} type="button" onClick={() => handleSend(action.prompt)}>
                   <span className="starter-icon"><StarterIcon name={action.icon} /></span>
                   <span><strong>{action.title}</strong><small>{action.description}</small></span>
@@ -589,7 +612,7 @@ ${document.content}
         {loading && !streamingText && (
 
           <div className="typing-message" aria-live="polite">
-            <span className="typing-avatar">{(settings?.assistantName || "L").charAt(0)}</span>
+            <span className="typing-avatar">{(settings?.assistantName || "L").charAt(0).toUpperCase()}</span>
             <span>{activity?.toolStatus || `${settings?.assistantName || "Luna"} is thinking`}</span>
             <i /><i /><i />
           </div>

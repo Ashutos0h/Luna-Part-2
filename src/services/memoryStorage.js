@@ -71,6 +71,10 @@ export function addMemory(memory){
       return true;
     }
 
+    if (memories.some((item) => item.id === normalizedMemory.id)) {
+      normalizedMemory.id = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+    }
+
     memories.push(normalizedMemory);
 
     return saveMemories(memories);
@@ -88,13 +92,18 @@ export function deleteMemory(id) {
 // Update memory
 export function updateMemory(updatedMemory) {
   const normalizedMemory = normalizeMemory(updatedMemory);
-  if (!normalizedMemory) return false;
-  const memories = loadMemories().map(memory =>
-    memory.id === normalizedMemory.id
-      ? normalizedMemory
-      : memory
-  );
+  if (!normalizedMemory || !updatedMemory?.id) return false;
+  const existing = loadMemories();
+  let found = false;
+  const memories = existing.map((memory) => {
+    if (memory.id === normalizedMemory.id) {
+      found = true;
+      return normalizedMemory;
+    }
+    return memory;
+  });
 
+  if (!found) return false;
   return saveMemories(memories);
 }
 

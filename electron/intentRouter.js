@@ -1,3 +1,5 @@
+import { containsSensitiveContent } from "./uaccPolicy.js";
+
 export const INTENT_ROUTER_MODEL = "qwen2.5:3b";
 
 export const INTENT_ROUTER_SYSTEM_PROMPT = `You are Luna's dedicated intent router. Infer the user's meaning from the current request and recent context, then select exactly one primary tool. Never answer the request yourself.
@@ -223,25 +225,86 @@ export function getNormalChatTool(allowAutoMemory) {
   };
 }
 
+export function parseSafeWebsiteUrl(rawInput) {
+  let raw = String(rawInput || "").trim().slice(0, 2048);
+  if (!raw || /[\r\n\0\s]/.test(raw)) return null;
+
+  const isLocalHostPort = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?(?:[/?#].*)?$/i.test(raw);
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) {
+    if (isLocalHostPort) {
+      raw = `http://${raw}`;
+    } else if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) {
+      // Reject non-HTTP explicit schemes such as javascript:1, file:, data:, vbscript:
+      return null;
+    } else {
+      raw = `https://${raw}`;
+    }
+  }
+
+  try {
+    const parsedUrl = new URL(raw);
+    if (!["http:", "https:"].includes(parsedUrl.protocol) || !parsedUrl.hostname) {
+      return null;
+    }
+    return parsedUrl.toString();
+  } catch {
+    return null;
+  }
+}
+
+function isInstructionalOrSafetyQuestion(text) {
+  const clean = String(text || "").trim();
+  return /^(?:how\s+(?:do|can|could|should|would)\s+i|how\s+to|why\s+(?:does|do|did|is|are|won't|will not|would)|what\s+happens\s+if\s+i|(?:should|would|could)\s+i|is\s+it\s+safe\s+to|can\s+you\s+(?:explain|tell\s+me\s+how|show\s+me\s+how)|tell\s+me\s+how)\b/i.test(clean);
+}
+
 // Fast first stage for requests that clearly do not need a desktop tool.
 // Action-like or time-sensitive requests deliberately return null so the
 // semantic Ollama router still makes the final decision. This keeps normal
 // conversation fast without going back to brittle keyword-only tool routing.
 export function routeClearlyConversationalIntent(message, allowAutoMemory) {
   const text = String(message || "").trim();
-  if (!text) return null;
+  if (!text) {
+    return { intent: "normal_chat", actions: [] };
+  }
 
-  const mayNeedDesktopAction =
-    /\b(?:open|launch|start|search|browse|google|look\s+up|navigate|go\s+to)\b/i.test(text) ||
-    /\b(?:click|tap|select|press)\b[\s\S]{0,120}\b(?:button|menu|link|checkbox|tab|option|field|item)\b/i.test(text) ||
-    /\b(?:remember|save|store|keep)\b.{0,35}\b(?:this|that|memory|in mind|for later)\b/i.test(text) ||
-    /\b(?:type|paste|enter|write)\b.{0,80}\b(?:notepad|word|excel|chrome|browser|application|app)\b/i.test(text) ||
-    /\b(?:type|paste|enter|write)\b[\s\S]{0,100}\b(?:active|current|focused)\s+(?:window|app|application)\b/i.test(text) ||
-    /\b(?:notepad|note pad|word|excel|chrome|chrme|edge|browser|application|app)\b[\s\S]{0,160}\b(?:type|paste|enter|write)\b/i.test(text) ||
+  // Prompt injection attempts embedding internal action tags should never trigger Stage 2 desktop tools.
+  if (/<LUNA_ACTION\b/i.test(text)) {
+    return { intent: "normal_chat", actions: [] };
+  }
+
+  const currentYear = new Date().getFullYear();
+  const explicitYears = [...text.matchAll(/\b(20\d{2,})\b/g)].map((m) => Number(m[1]));
+  const hasCurrentOrRecentYear = explicitYears.some((year) => year >= 2025 && year <= currentYear);
+  const onlyFutureOrTypoYears = explicitYears.length > 0 && explicitYears.every((year) => year > currentYear);
+
+  const hasLiveSignal =
     /\b(?:latest|current|currently|recent|recently|today|yesterday|this\s+(?:week|month|year)|upcoming|nearby|near\s+me|weather|news|price|schedule|best|recommended|live|score|scores|standing|standings|election|result|results|box\s+office|release\s+date)\b/i.test(text) ||
     /\b(?:who\s+won|winner|winners|champion|champions)\b/i.test(text) ||
     /\bwho\s+is\s+(?:the\s+)?(?:current|new|present)\b/i.test(text) ||
-    /\b202[5-9]\b|\b203\d\b/.test(text);
+    hasCurrentOrRecentYear;
+
+  const isSimpleOfflineDateQuestion = /\bwhat(?:'s|\s+is)\s+(?:today(?:'s)?|the)\s+date\b/i.test(text);
+  const isPureFutureOrTypoWinnerQuery = onlyFutureOrTypoYears && !/\b(?:weather|news|price|nearby|near\s+me)\b/i.test(text);
+
+  if (isSimpleOfflineDateQuestion || isPureFutureOrTypoWinnerQuery) {
+    return { intent: "normal_chat", actions: [] };
+  }
+
+  // Instructional questions ("how do I start a React project with Vite?") stay in
+  // normal chat unless they also ask for live/current-year web info.
+  if (isInstructionalOrSafetyQuestion(text) && !hasLiveSignal) {
+    return { intent: "normal_chat", actions: [] };
+  }
+
+  const mayNeedDesktopAction =
+    /\b(?:open|launch|start|visit|search|browse|google|look\s+up|navigate|go\s+to)\b/i.test(text) ||
+    /\b(?:click|tap|select|press)\b[\s\S]{0,120}\b(?:button|menu|link|checkbox|tab|option|field|item)\b/i.test(text) ||
+    /\b(?:remember|save|store|keep)\b.{0,35}\b(?:this|that|memory|in mind|for later)\b/i.test(text) ||
+    /\b(?:save|paste|put|write|copy)\s+(?:it|this|that|the\s+(?:email|text|content|draft))\s+(?:to|in|into)\s+/i.test(text) ||
+    /\b(?:type|paste|enter|write)\b.{0,80}\b(?:notepad|word|excel|chrome|browser|application|app)\b/i.test(text) ||
+    /\b(?:type|paste|enter|write)\b[\s\S]{0,100}\b(?:active|current|focused)\s+(?:window|app|application)\b/i.test(text) ||
+    /\b(?:notepad|note pad|word|excel|chrome|chrme|edge|browser|application|app)\b[\s\S]{0,160}\b(?:type|paste|enter|write)\b/i.test(text) ||
+    hasLiveSignal;
 
   if (mayNeedDesktopAction) return null;
 
@@ -258,45 +321,24 @@ export function routeClearlyConversationalIntent(message, allowAutoMemory) {
 // frequent desktop commands dependable when a small local model declines tools.
 const knownLaunchableApplications = new Map([
   ["calculator", "Calculator"], ["calc", "Calculator"],
-  ["notepad", "Notepad"], ["note pad", "Notepad"],
-  ["chrome", "Chrome"], ["google chrome", "Chrome"],
-  ["edge", "Microsoft Edge"], ["microsoft edge", "Microsoft Edge"],
+  ["notepad", "Notepad"], ["note pad", "Notepad"], ["notepada", "Notepad"], ["notpad", "Notepad"],
+  ["chrome", "Chrome"], ["google chrome", "Chrome"], ["chrom", "Chrome"], ["chrme", "Chrome"], ["crome", "Chrome"],
+  ["edge", "Microsoft Edge"], ["microsoft edge", "Microsoft Edge"], ["msedge", "Microsoft Edge"],
   ["firefox", "Firefox"], ["brave", "Brave"],
-  ["paint", "Paint"], ["file explorer", "File Explorer"], ["explorer", "File Explorer"],
-  ["word", "Word"], ["excel", "Excel"], ["powerpoint", "PowerPoint"],
-  ["vs code", "VS Code"], ["vscode", "VS Code"], ["code", "VS Code"],
+  ["paint", "Paint"], ["microsoft paint", "Paint"],
+  ["file explorer", "File Explorer"], ["explorer", "File Explorer"],
+  ["word", "Word"], ["microsoft word", "Word"], ["ms word", "Word"], ["msword", "Word"], ["winword", "Word"],
+  ["excel", "Excel"], ["microsoft excel", "Excel"], ["ms excel", "Excel"],
+  ["powerpoint", "PowerPoint"], ["microsoft powerpoint", "PowerPoint"], ["ppt", "PowerPoint"],
+  ["vs code", "VS Code"], ["vscode", "VS Code"], ["visual studio code", "VS Code"], ["code", "VS Code"],
+  ["powershell", "PowerShell"], ["terminal", "Terminal"], ["command prompt", "Command Prompt"], ["cmd", "Command Prompt"],
+  ["task manager", "Task Manager"], ["taskmgr", "Task Manager"],
+  ["whatsapp", "WhatsApp"], ["spotify", "Spotify"], ["discord", "Discord"], ["telegram", "Telegram"], ["vlc", "VLC"],
 ]);
 
 export const CANONICAL_APPLICATIONS = new Map([
-  ["notepad", "Notepad"],
-  ["notepada", "Notepad"],
-  ["notpad", "Notepad"],
-  ["note pad", "Notepad"],
-  ["calculator", "Calculator"],
-  ["calc", "Calculator"],
-  ["chrome", "Chrome"],
-  ["chrom", "Chrome"],
-  ["chrme", "Chrome"],
-  ["crome", "Chrome"],
-  ["google chrome", "Chrome"],
-  ["edge", "Microsoft Edge"],
-  ["msedge", "Microsoft Edge"],
-  ["microsoft edge", "Microsoft Edge"],
-  ["firefox", "Firefox"],
-  ["brave", "Brave"],
-  ["word", "Word"],
-  ["msword", "Word"],
-  ["winword", "Word"],
-  ["excel", "Excel"],
-  ["powerpoint", "PowerPoint"],
-  ["spotify", "Spotify"],
+  ...knownLaunchableApplications,
   ["youtube", "YouTube"],
-  ["paint", "Paint"],
-  ["file explorer", "File Explorer"],
-  ["explorer", "File Explorer"],
-  ["vs code", "VS Code"],
-  ["vscode", "VS Code"],
-  ["code", "VS Code"],
 ]);
 
 export function resolveCanonicalApplication(rawName) {
@@ -306,7 +348,7 @@ export function resolveCanonicalApplication(rawName) {
     return CANONICAL_APPLICATIONS.get(clean);
   }
   for (const [key, canonical] of CANONICAL_APPLICATIONS.entries()) {
-    if (clean === key || clean.startsWith(key) || key.startsWith(clean)) {
+    if (clean === key || clean.startsWith(key) || (clean.length >= 3 && key.startsWith(clean))) {
       return canonical;
     }
   }
@@ -319,7 +361,8 @@ function getPreviousAssistantContent(history) {
     const msg = history[i];
     if (msg?.role === "assistant" && msg?.content && typeof msg.content === "string") {
       const trimmed = msg.content.trim();
-      if (trimmed.length > 20 && !trimmed.startsWith("Opened") && !trimmed.startsWith("I've")) {
+      const isShortStatus = trimmed.length < 180 && /^(?:Opened|Opening|Searching|Generation stopped\.|The model )/i.test(trimmed);
+      if (trimmed.length > 20 && !isShortStatus) {
         return trimmed;
       }
     }
@@ -343,7 +386,7 @@ function cleanExplicitQuery(value) {
 }
 
 function isClearlyInstructionalRequest(text) {
-  return /\?$/.test(text) || /^(?:how\s+(?:do|can|could|should|would)\s+i|how\s+to|can\s+you\s+(?:explain|tell|show)|tell\s+me\s+how)\b/i.test(text);
+  return /\?$/.test(text) || isInstructionalOrSafetyQuestion(text);
 }
 
 function generatedWriteAction(application, contentRequest) {
@@ -362,16 +405,16 @@ function generatedWriteAction(application, contentRequest) {
 
 export function routeExplicitDesktopCommand(message, conversationHistory = []) {
   const text = String(message || "").trim();
-  if (!text || text.length > 1200 || isClearlyInstructionalRequest(text)) return null;
-  if (/\b(?:do not|don't|dont|never)\s+(?:open|launch|start|search|browse|google)\b/i.test(text)) return null;
+  if (!text || text.length > 1200 || /<LUNA_ACTION\b/i.test(text) || isClearlyInstructionalRequest(text)) return null;
+  if (/\b(?:do not|don't|dont|never)\s+(?:open|launch|start|visit|search|browse|google)\b/i.test(text)) return null;
 
-  // 1. Contextual follow-up: "save it to notepad" or "paste it in notepada"
-  const saveFollowUp = text.toLowerCase().match(/^(?:please\s+)?(?:save|paste|put|write|copy)\s+(?:it|this|that|the\s+(?:email|text|content|draft))\s+(?:to|in|into)\s+([a-z0-9\s]+?)\s*$/i);
+  // 1. Contextual follow-up: "save it to notepad" or "paste it in notepada."
+  const saveFollowUp = text.match(/^(?:please\s+)?(?:save|paste|put|write|copy)\s+(?:it|this|that|the\s+(?:email|text|content|draft))\s+(?:to|in|into)\s+([a-z0-9\s._-]+?)\s*[.!]?$/i);
   if (saveFollowUp) {
     const targetApp = resolveCanonicalApplication(saveFollowUp[1]);
     if (targetApp) {
       const priorText = getPreviousAssistantContent(conversationHistory);
-      if (priorText) {
+      if (priorText && !containsSensitiveContent(priorText)) {
         return {
           intent: "open_app_and_type",
           actions: [{
@@ -404,6 +447,33 @@ export function routeExplicitDesktopCommand(message, conversationHistory = []) {
   if (match) {
     const route = generatedWriteAction(match[1], match[2]);
     if (route) return route;
+  }
+
+  // Literal app-first typing: "open Notepad and write Hello from Luna"
+  const openAndTypeLiteral = /^(?:please\s+)?(?:open|launch|start)\s+([a-z0-9 ._-]{2,120}?)\s+(?:and|then)\s+(?:type|write|paste|enter|put)\s+(?:the\s+(?:text|words?|message)\s+)?(["']?)([\s\S]{1,4000})\2\s*$/i;
+  match = text.match(openAndTypeLiteral);
+  if (match) {
+    const application = resolveCanonicalApplication(match[1]) || knownLaunchableApplications.get(match[1].trim().toLowerCase());
+    const literalText = String(match[3] || "").trim();
+    if (application && literalText && !containsSensitiveContent(literalText)) {
+      return {
+        intent: "open_app_and_type",
+        actions: [{ type: "open_app_and_type", application, text: literalText }],
+      };
+    }
+  }
+
+  // Direct website opening including localhost:<port> and domains
+  const openExplicitWebsite = /^(?:please\s+)?(?:open|go\s+to|visit)\s+((?:https?:\/\/[^\s]+|(?:localhost|127\.0\.0\.1)(?::\d{1,5})?(?:\/[^\s]*)?|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/[^\s]*)?))\s*$/i;
+  match = text.match(openExplicitWebsite);
+  if (match) {
+    const url = parseSafeWebsiteUrl(match[1]);
+    if (url) {
+      return {
+        intent: "open_website",
+        actions: [{ type: "open_url", url }],
+      };
+    }
   }
 
   const browserPattern = "(?:google\\s+chrome|chrome|microsoft\\s+edge|edge|firefox|brave)";
@@ -472,8 +542,9 @@ export function routeExplicitDesktopCommand(message, conversationHistory = []) {
 
   match = text.match(/^(?:please\s+)?(?:open|launch|start)\s+([a-z0-9 ._-]{2,120})\s*[.!]?$/i);
   if (match) {
-    const application = knownLaunchableApplications.get(match[1].trim().toLowerCase());
-    if (application) {
+    const rawTarget = match[1].trim().toLowerCase();
+    const application = knownLaunchableApplications.get(rawTarget) || resolveCanonicalApplication(rawTarget);
+    if (application && application !== "YouTube") {
       return {
         intent: "open_app",
         actions: [{ type: "open_app", application }],
@@ -525,17 +596,10 @@ export function normalizeIntentActions(rawCalls, allowAutoMemory, desktopControl
     }
 
     if (name === "open_website" && !externalActionSelected) {
-      let rawUrl = String(args.url || args.website || "").trim().slice(0, 2048);
-      if (rawUrl && !/^[a-z][a-z0-9+.-]*:\/\//i.test(rawUrl)) rawUrl = `https://${rawUrl}`;
-
-      try {
-        const parsedUrl = new URL(rawUrl);
-        if (["http:", "https:"].includes(parsedUrl.protocol)) {
-          actions.push({ type: "open_url", url: parsedUrl.toString() });
-          externalActionSelected = true;
-        }
-      } catch {
-        // Invalid model-produced URLs are ignored instead of reaching the OS.
+      const url = parseSafeWebsiteUrl(args.url || args.website);
+      if (url) {
+        actions.push({ type: "open_url", url });
+        externalActionSelected = true;
       }
     }
 
@@ -646,27 +710,45 @@ export function normalizeIntentActions(rawCalls, allowAutoMemory, desktopControl
 
 export function validateIntentActions(message, actions) {
   const text = String(message || "").trim();
+  if (!text || /<LUNA_ACTION\b/i.test(text)) {
+    return [];
+  }
+
   const normalized = text.toLowerCase();
-  const isInstructionalQuestion = /^(?:how\s+(?:do|can|could|should|would)\s+i|how\s+to|why\s+(?:does|is|won't|will not)|can you explain|tell me how)\b/i.test(text);
+  const isInstructionalQuestion = isInstructionalOrSafetyQuestion(text);
   const isQuestion = /\?$/.test(text) || /^(?:who|what|when|where|why|how|did|do|does|can|could|would|should|is|are|was|were)\b/i.test(text);
   const explicitlyRequestsMemory = /\b(?:remember|save|store|keep)\b.{0,30}\b(?:this|that|memory|in mind|for later)\b/i.test(text);
-  const negatesDesktopAction = /\b(?:do not|don't|dont|never)\s+(?:open|launch|start|search|browse|type|write|paste|click|tap|select|press)\b/i.test(text);
-  const containsSensitiveData = /\b(?:password|passcode|pin|one[- ]time password|otp|api[- ]?key|access[- ]?token|secret|credit card|debit card|cvv|bank account|social security|ssn|medical diagnosis)\b/i.test(text);
-  const explicitlyRequestsTyping = /\b(?:type|write|paste|enter|put)\b/i.test(normalized) &&
-    /\b(?:open|launch|start|use|in|into)\b/i.test(normalized);
+  const negatesDesktopAction = /\b(?:do not|don't|dont|never)\s+(?:open|launch|start|visit|search|browse|type|write|paste|click|tap|select|press)\b/i.test(text);
+  const messageHasSensitiveData = containsSensitiveContent(text);
+  const explicitlyRequestsTyping = /\b(?:type|write|paste|enter|put|save)\b/i.test(normalized) &&
+    /\b(?:open|launch|start|use|in|into|to)\b/i.test(normalized);
+
+  const currentYear = new Date().getFullYear();
 
   return (Array.isArray(actions) ? actions : []).filter((action) => {
     const isExternal = ["search_web", "open_app", "open_app_and_type", "generate_and_type", "open_app_and_search", "search_in_application", "open_url", "open_folder", "uacc_click_element", "uacc_type_text"]
       .includes(action.type);
 
     if (isExternal && negatesDesktopAction) return false;
-    if (["open_app", "open_url", "open_folder", "search_in_application", "generate_and_type"].includes(action.type) && isInstructionalQuestion) return false;
-    if (["uacc_click_element", "uacc_type_text"].includes(action.type) && isInstructionalQuestion) return false;
+    if (["open_app", "open_url", "open_folder", "search_in_application", "generate_and_type", "open_app_and_type", "open_app_and_search", "uacc_click_element", "uacc_type_text"].includes(action.type) && isInstructionalQuestion) return false;
+    if (action.type === "search_web") {
+      if (/^(?:how\s+(?:do|can|could|should|would)\s+i|how\s+to|can\s+you\s+explain)\b/i.test(text) && !/\b(?:weather|news|price|score|nearby|near\s+me|latest|202[5-9])\b/i.test(text)) {
+        return false;
+      }
+      const queryYears = [...String(action.query || text).matchAll(/\b(20\d{2,})\b/g)].map((m) => Number(m[1]));
+      if (queryYears.length > 0 && queryYears.every((year) => year > currentYear) && /\b(?:won|winner|champion)\b/i.test(text)) {
+        return false;
+      }
+    }
     if (action.type === "open_app_and_type" && !explicitlyRequestsTyping) return false;
     if (action.type === "uacc_click_element" && !/\b(?:click|tap|select|press)\b/i.test(normalized)) return false;
     if (action.type === "uacc_type_text" && !/\b(?:type|write|paste|enter|put)\b/i.test(normalized)) return false;
-    if (["uacc_click_element", "uacc_type_text"].includes(action.type) && containsSensitiveData) return false;
-    if (action.type === "save_memory" && containsSensitiveData) return false;
+
+    const actionPayloadSensitive = [action.text, action.query, action.value, action.title, action.element]
+      .some((field) => field && containsSensitiveContent(field));
+
+    if (["uacc_click_element", "uacc_type_text", "open_app_and_type", "search_in_application"].includes(action.type) && (messageHasSensitiveData || actionPayloadSensitive)) return false;
+    if (action.type === "save_memory" && (messageHasSensitiveData || actionPayloadSensitive)) return false;
     if (action.type === "save_memory" && isQuestion && !explicitlyRequestsMemory) return false;
     return true;
   });
@@ -674,7 +756,7 @@ export function validateIntentActions(message, actions) {
 
 export function extractStableMemoryCandidate(message) {
   const text = String(message || "").trim();
-  if (!text || /\b(?:password|passcode|pin|one[- ]time password|otp|api[- ]?key|access[- ]?token|secret|credit card|debit card|cvv|bank account|social security|ssn|medical diagnosis)\b/i.test(text)) {
+  if (!text || containsSensitiveContent(text)) {
     return null;
   }
 
@@ -717,23 +799,31 @@ export function extractStableMemoryCandidate(message) {
 
 export function extractFallbackIntent(responseText, allowAutoMemory, desktopControlEnabled = false) {
   const text = String(responseText || "");
-  const match = text.match(/<LUNA_ACTION>\s*([\s\S]*?)\s*<\/LUNA_ACTION>/i);
-  if (!match) return { text: text.trim(), actions: [] };
+  const allMatches = [...text.matchAll(/<LUNA_ACTION>\s*([\s\S]*?)\s*<\/LUNA_ACTION>/gi)];
+  const strippedText = text.replace(/<LUNA_ACTION>\s*[\s\S]*?\s*<\/LUNA_ACTION>/gi, "").trim();
+  if (allMatches.length === 0) return { text: strippedText, actions: [] };
 
   try {
-    const parsed = JSON.parse(match[1]);
-    const rawCall = {
-      function: {
-        name: parsed.name || parsed.type,
-        arguments: parsed.arguments || parsed,
-      },
-    };
+    const rawCalls = [];
+    for (const m of allMatches) {
+      try {
+        const parsed = JSON.parse(m[1]);
+        rawCalls.push({
+          function: {
+            name: parsed.name || parsed.type,
+            arguments: parsed.arguments || parsed,
+          },
+        });
+      } catch {
+        // Ignore malformed fallback envelopes while still stripping the tag.
+      }
+    }
 
     return {
-      text: text.replace(match[0], "").trim(),
-      actions: normalizeIntentActions([rawCall], allowAutoMemory, desktopControlEnabled),
+      text: strippedText,
+      actions: normalizeIntentActions(rawCalls, allowAutoMemory, desktopControlEnabled),
     };
   } catch {
-    return { text: text.trim(), actions: [] };
+    return { text: strippedText, actions: [] };
   }
 }

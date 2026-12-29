@@ -12,6 +12,11 @@
   - Fixed React 19 parent state-update-in-render warning during real-time theme switching in `src/pages/Setting.jsx`.
   - Expanded the Automatic Memory switch hit target in `src/styles/Privacy.css`.
   - Aligned Electron dev URL with Vite/Express (`http://localhost:3000` default) and hid web-only `/api/download/*` links when running inside the Electron desktop app.
+- **Multi-Agent QA Hardening & Security Fixes:**
+  - **Settings Personalization & Local Date:** Wired `userName`, `assistantName`, `language` (`English`/`Hindi`), and `profession` (`Student`/`Employee`/`Founder`) end-to-end into `electron/main.js` and `server.ts`, synced `document.title` and welcome orb/copy with `assistantName`, normalized Settings on save, and switched date injection to local calendar date.
+  - **Router, Prompt Injection & Security:** Blocked `<LUNA_ACTION>` prompt-injection tags, stripped multiple fallback tags, guarded empty prompts, added literal app-first typing (`"open Notepad and write ..."`), typo/alias apps (`chrme`, `WhatsApp`, `Microsoft Word`), `localhost` URL support, `javascript:` scheme rejection, and hardened UACC/PII validation (`uaccPolicy.js`, `uaccClient.js`, `intentRouter.js`).
+  - **Document Q&A & Web Search Parity:** Improved `selectRelevantDocumentContext` for page numbers (`page 5`) and short follow-ups, isolated untrusted document text in `server.ts` with `DOCUMENT RULES`, and brought `browserElectronBridge.js` web search/platform search (`YouTube`, `Spotify`, `GitHub`, `Amazon`) in line with Electron.
+  - **UI, Storage & Concurrency:** Fixed narrow-viewport (`<= 820px`) sidebar collapse/expand toggle and search overlap, added double-click/unmount stream guards in `Chat.jsx`, fixed `deleteChat`/`replaceImportedChats`/edited-title updates in `Dashboard.jsx`, and fixed edge cases in `settingsStorage.js`, `memoryStorage.js`, and `chatStorage.js`.
 
 ## System Requirements & Notes
 - **OS:** Windows 10 / 11 (x64)

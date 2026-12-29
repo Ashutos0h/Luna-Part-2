@@ -4,7 +4,12 @@ import fs from "fs";
 import path from "path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { isReadOnlyUaccTool, validateUaccInvocation } from "./uaccPolicy.js";
+import {
+  hasSafePayloadSize,
+  isPlainObject,
+  isReadOnlyUaccTool,
+  validateUaccInvocation,
+} from "./uaccPolicy.js";
 
 const CONNECT_TIMEOUT_MS = 15000;
 const RESULT_TEXT_LIMIT = 16000;
@@ -207,6 +212,9 @@ export async function inspectDesktopWithUacc() {
 export async function callUaccReadOnlyTool(toolName, args = {}) {
   if (!isReadOnlyUaccTool(toolName)) {
     return { success: false, text: "That tool is not approved for read-only desktop inspection." };
+  }
+  if (!isPlainObject(args) || !hasSafePayloadSize(args)) {
+    return { success: false, text: "The read-only inspection input is invalid or oversized." };
   }
   try {
     const activeConnection = await getConnection();

@@ -41,11 +41,16 @@ export function normalizeConversations(value) {
             }];
         });
 
+        const rawUpdatedAt = chat.updatedAt;
+        const parsedUpdatedAt = (typeof rawUpdatedAt === "number" || (typeof rawUpdatedAt === "string" && rawUpdatedAt.trim() !== ""))
+            ? Number(rawUpdatedAt)
+            : NaN;
+
         return [{
             id: chatId,
             title: String(chat.title || "Untitled conversation").trim().slice(0, 100) || "Untitled conversation",
             pinned: Boolean(chat.pinned),
-            updatedAt: Number.isFinite(Number(chat.updatedAt)) && Number(chat.updatedAt) > 0 ? Number(chat.updatedAt) : (Number(chat.id) || 0),
+            updatedAt: Number.isFinite(parsedUpdatedAt) && parsedUpdatedAt > 0 ? parsedUpdatedAt : (Number(chat.id) || 0),
             messages,
         }];
     });

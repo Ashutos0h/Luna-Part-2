@@ -29,7 +29,7 @@ export function normalizeSettings(value) {
     language,
     profession,
     theme,
-    aiModel: /^[a-z0-9][a-z0-9_.:-]*$/i.test(requestedModel) ? requestedModel : defaultSettings.aiModel,
+    aiModel: /^[a-z0-9][a-z0-9_.:/-]*$/i.test(requestedModel) ? requestedModel : defaultSettings.aiModel,
     autoMemory: settings.autoMemory !== false,
     performanceMode,
     desktopControlEnabled: settings.desktopControlEnabled === true,
@@ -53,7 +53,7 @@ export function loadSettings() {
 
     console.error("Error loading settings:", error);
 
-    return defaultSettings;
+    return { ...defaultSettings };
 
   }
 }
@@ -71,8 +71,10 @@ export function hasCompletedSetup() {
 
 
     return Boolean(
-      savedSettings?.userName?.trim() &&
-      savedSettings?.assistantName?.trim()
+      typeof savedSettings?.userName === "string" &&
+      savedSettings.userName.trim() &&
+      typeof savedSettings?.assistantName === "string" &&
+      savedSettings.assistantName.trim()
     );
 
   } catch (error) {

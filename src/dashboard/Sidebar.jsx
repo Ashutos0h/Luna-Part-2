@@ -54,7 +54,9 @@ function Sidebar({
   const [editingChatId, setEditingChatId] = useState(null);
   const [editingTitle, setEditingTitle] = useState("");
   const [profileOpen, setProfileOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => (
+    typeof window !== "undefined" ? window.innerWidth <= 820 : false
+  ));
   const [searchOpen, setSearchOpen] = useState(false);
   const profileMenuRef = useRef(null);
   const searchInputRef = useRef(null);
@@ -359,7 +361,7 @@ function Sidebar({
           aria-expanded={profileOpen}
         >
           <span className="profile-avatar">{(settings.userName || "U").charAt(0).toUpperCase()}</span>
-          <span className="sidebar-profile-copy"><strong>{settings.userName || "User"}</strong><span>{settings.profession || "Luna user"}</span></span>
+          <span className="sidebar-profile-copy"><strong>{settings.userName || "User"}</strong><span>{settings.profession || "Local user"}</span></span>
           <svg className="profile-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="m7 15 5-5 5 5" />
           </svg>
@@ -374,7 +376,7 @@ function Sidebar({
                 <path d="M10 17l5-5-5-5" /><path d="M15 12H3" /><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
               </svg>
             </div>
-            <h2 id="logout-title">Log out of Luna?</h2>
+            <h2 id="logout-title">Log out of {settings.assistantName || "Luna"}?</h2>
             <p>You’ll return to Setup. Your conversations and memories will remain safely stored on this device.</p>
             <div className="logout-actions">
               <button type="button" className="logout-cancel" onClick={() => setLogoutOpen(false)}>Cancel</button>

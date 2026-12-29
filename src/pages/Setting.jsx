@@ -5,6 +5,7 @@ import ModelDownloadStatus from "../components/ModelDownloadStatus";
 
 import {
   loadSettings,
+  normalizeSettings,
   saveSettings,
   resetSettings,
   getDefaultSettings,
@@ -286,16 +287,22 @@ function Setting({ onSettingsSaved, onThemeChange }) {
 
 
   function handleSave() {
-    if (!saveSettings(settings)) {
+    const normalized = normalizeSettings(settings);
+    if (!saveSettings(normalized)) {
       showNotification("Settings could not be saved. Check available disk space.");
       return;
     }
 
+    setSettings(normalized);
 
     if (onSettingsSaved) {
 
-      onSettingsSaved(settings);
+      onSettingsSaved(normalized);
 
+    }
+
+    if (onThemeChange) {
+      onThemeChange(normalized.theme);
     }
 
 
@@ -618,7 +625,7 @@ function Setting({ onSettingsSaved, onThemeChange }) {
         </label>
 
         <p className="setting-field-help">
-          Lets Luna use UACC on this device for carefully scoped actions such as clicking a named on-screen control or typing exact text in the focused app. Every action still needs your confirmation.
+          Lets {settings.assistantName || "Luna"} use UACC on this device for carefully scoped actions such as clicking a named on-screen control or typing exact text in the focused app. Every action still needs your confirmation.
         </p>
 
         <label className="desktop-control-toggle">

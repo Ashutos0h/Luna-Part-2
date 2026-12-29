@@ -55,6 +55,18 @@ export async function sendMessage(
                 desktopControlEnabled:
                     options.desktopControlEnabled === true,
 
+                userName:
+                    options.userName || "User",
+
+                assistantName:
+                    options.assistantName || "Luna",
+
+                language:
+                    options.language || "English",
+
+                profession:
+                    options.profession || "Student",
+
             });
 
         if (typeof response === "string") {
@@ -62,6 +74,7 @@ export async function sendMessage(
                 text: response,
                 intent: "normal_chat",
                 actions: [],
+                isError: false,
             };
         }
 
@@ -69,6 +82,7 @@ export async function sendMessage(
             text: String(response?.text || ""),
             intent: String(response?.intent || "normal_chat"),
             actions: Array.isArray(response?.actions) ? response.actions : [],
+            isError: Boolean(response?.isError),
         };
 
     } catch (error) {

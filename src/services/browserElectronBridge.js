@@ -1,5 +1,10 @@
 // Browser polyfill for window.electronAPI when running in web / browser mode
-import { routeExplicitDesktopCommand, resolveCanonicalApplication } from "../../electron/intentRouter.js";
+import {
+  routeExplicitDesktopCommand,
+  resolveCanonicalApplication,
+  parseSafeWebsiteUrl,
+  validateIntentActions,
+} from "../../electron/intentRouter.js";
 
 function generateEmailOrDraft(prompt) {
   const p = prompt.toLowerCase();
@@ -75,6 +80,8 @@ async function fetchServerAIResponse({
   conversationHistory,
   userName,
   assistantName,
+  language = "English",
+  profession = "Student",
   memories,
   documentContext,
   aiModel = "qwen2.5:3b",
@@ -95,6 +102,8 @@ async function fetchServerAIResponse({
         conversationHistory: normalizeServerHistory(conversationHistory),
         userName,
         assistantName,
+        language,
+        profession,
         memories,
         documentContext,
         aiModel,
@@ -184,23 +193,34 @@ export function initBrowserElectronBridge() {
         conversationHistory = [],
         aiModel: requestedModel,
         performanceMode: requestedPerformanceMode,
+        userName: requestedUserName,
+        assistantName: requestedAssistantName,
+        language: requestedLanguage,
+        profession: requestedProfession,
         requestId = `req-${Date.now()}`,
       } = data || {};
 
       activeCancelledRequests.delete(requestId);
 
       const trimmedMsg = String(message).trim();
+      if (!trimmedMsg) {
+        return { text: "Please enter a message.", intent: "normal_chat", actions: [] };
+      }
       const lower = trimmedMsg.toLowerCase();
 
-      // Retrieve saved settings for assistant tone, user name, and model preferences
-      let userName = "there";
-      let assistantName = "Luna";
+      // Retrieve saved settings for assistant tone, user name, language, profession, and model preferences
+      let userName = requestedUserName || "there";
+      let assistantName = requestedAssistantName || "Luna";
+      let language = requestedLanguage || "English";
+      let profession = requestedProfession || "Student";
       let aiModel = requestedModel || "qwen2.5:3b";
       let performanceMode = requestedPerformanceMode || "fast";
       try {
         const saved = JSON.parse(localStorage.getItem("luna_settings") || "{}");
-        if (saved.userName) userName = saved.userName;
-        if (saved.assistantName) assistantName = saved.assistantName;
+        if (!requestedUserName && saved.userName) userName = saved.userName;
+        if (!requestedAssistantName && saved.assistantName) assistantName = saved.assistantName;
+        if (!requestedLanguage && saved.language) language = saved.language;
+        if (!requestedProfession && saved.profession) profession = saved.profession;
         if (!requestedModel && saved.aiModel) aiModel = saved.aiModel;
         if (!requestedPerformanceMode && saved.performanceMode) performanceMode = saved.performanceMode;
       } catch {
@@ -226,9 +246,10 @@ export function initBrowserElectronBridge() {
       // Intent detection
       // Check explicit desktop command first (including generate_and_type, open_app_and_type, open_app)
       const desktopRoute = routeExplicitDesktopCommand(trimmedMsg, conversationHistory);
-      if (desktopRoute) {
+      const validatedDesktopActions = desktopRoute ? validateIntentActions(trimmedMsg, desktopRoute.actions) : [];
+      if (desktopRoute && validatedDesktopActions.length > 0) {
         intent = desktopRoute.intent;
-        actions = desktopRoute.actions;
+        actions = validatedDesktopActions;
         if (intent === "generate_and_type") {
           const openFirstMatch = trimmedMsg.match(/^(?:please\s+)?(?:open|launch|start)\s+[a-z0-9 ._-]{2,120}?\s+(?:and|then)\s+(?:generate|create|compose|draft|write|make)\s+(.+)$/i);
           const match = trimmedMsg.match(/^(?:please\s+)?(?:generate|create|compose|draft|write|make)\s+(.+?)(?:\s+(?:and|then)?\s*(?:write|paste|put|save)\s+(?:it\s+)?(?:in|into|to)\s+.+)?$/i);
@@ -238,6 +259,8 @@ export function initBrowserElectronBridge() {
             conversationHistory,
             userName,
             assistantName,
+            language,
+            profession,
             memories,
             documentContext,
             aiModel,
@@ -262,6 +285,8 @@ export function initBrowserElectronBridge() {
           conversationHistory,
           userName,
           assistantName,
+          language,
+          profession,
           memories,
           documentContext,
           aiModel,
@@ -277,10 +302,13 @@ export function initBrowserElectronBridge() {
         (!documentContext || !documentContext.trim()) &&
         !lower.includes("in this document") &&
         !lower.includes("in the pdf") &&
+        !/<LUNA_ACTION\b/i.test(trimmedMsg) &&
+        !( /^(?:how\s+(?:do|can|could|should|would)\s+i|how\s+to|can\s+you\s+explain)\b/i.test(trimmedMsg) && !/\b(?:weather|news|price|score|nearby|near\s+me|latest|202[5-9])\b/i.test(trimmedMsg) ) &&
         (
           /^(?:search(?:\s+the\s+web|\s+online|\s+google)?\s+for|google|look\s+up|search)\s+(.+)/i.test(trimmedMsg) ||
-          (/\b(?:who\s+won|winner|winners|today(?:'s)?\s+weather|weather\s+(?:today|in|for)|latest\s+(?:news|winner|score|price)|current\s+(?:weather|price|score|leader|ceo|president|prime\s+minister)|live\s+score|nearby|near\s+me)\b/i.test(trimmedMsg) && !/\b(?:code|react|javascript|python|css|html|model\s+are\s+you)\b/i.test(trimmedMsg)) ||
-          (/\b202[5-9]\b|\b203\d\b/.test(trimmedMsg) && /\b(?:who|what|won|winner|latest|news|score|result|election|season|price|weather)\b/i.test(trimmedMsg))
+          /\b(?:best|top|recommended)\s+[a-z0-9\s-]{2,50}\s+(?:in|near|around|for)\s+[a-z0-9\s-]{2,40}\b/i.test(trimmedMsg) ||
+          /\b(?:who\s+won|winner|winners|today(?:'s)?\s+weather|weather\s+(?:today|in|for)|latest\s+(?:[a-z0-9_-]+\s+){0,2}(?:news|winner|score|price|version|release|updates?)|current\s+(?:[a-z0-9_-]+\s+){0,3}(?:weather|price|score|leader|ceo|president|prime\s+minister|pm\b)|live\s+score|nearby|near\s+me)\b/i.test(trimmedMsg) ||
+          (/\b202[5-9]\b|\b203\d\b/.test(trimmedMsg) && /\b(?:who|what|won|winner|latest|news|score|result|election|season|price|weather|version)\b/i.test(trimmedMsg) && !(/\b(?:won|winner|champion)\b/i.test(trimmedMsg) && Math.max(...[...trimmedMsg.matchAll(/\b(20\d{2,})\b/g)].map(m => Number(m[1]))) > new Date().getFullYear()))
         )
       ) {
         const searchMatch = trimmedMsg.match(/^(?:search(?:\s+the\s+web|\s+online|\s+google)?\s+for|google|look\s+up|search)\s+(.+)/i);
@@ -294,12 +322,18 @@ export function initBrowserElectronBridge() {
         responseText = `I've prepared a web search for **"${query}"** in your browser.`;
       }
       // 2. Open Website intent
-      else if (/^(?:open|go\s+to|visit)\s+(?:https?:\/\/)?([a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s]*)?)$/i.test(trimmedMsg)) {
-        const urlMatch = trimmedMsg.match(/^(?:open|go\s+to|visit)\s+(?:https?:\/\/)?([a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s]*)?)$/i);
-        const url = urlMatch[1].startsWith("http") ? urlMatch[1] : `https://${urlMatch[1]}`;
-        intent = "open_website";
-        actions = [{ type: "open_website", url }];
-        responseText = `Opening [${urlMatch[1]}](${url}) in a new browser tab.`;
+      else if (/^(?:open|go\s+to|visit)\s+(?:https?:\/\/[^\s]+|(?:localhost|127\.0\.0\.1)(?::\d{1,5})?(?:\/[^\s]*)?|[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s]*)?)$/i.test(trimmedMsg)) {
+        const urlMatch = trimmedMsg.match(/^(?:open|go\s+to|visit)\s+(\S+)$/i);
+        const safeUrl = parseSafeWebsiteUrl(urlMatch?.[1]);
+        if (safeUrl) {
+          intent = "open_website";
+          actions = [{ type: "open_website", url: safeUrl }];
+          responseText = `Opening [${urlMatch[1]}](${safeUrl}) in a new browser tab.`;
+        } else {
+          intent = "normal_chat";
+          actions = [];
+          responseText = "Only HTTP and HTTPS websites can be opened.";
+        }
       }
       // 3. Save memory intent
       else if (/^(?:remember(?:\s+that|\s*:)?)\s+(.+)/i.test(trimmedMsg) || /^(?:my\s+(.+?)\s+is\s+(.+))/i.test(trimmedMsg)) {
@@ -330,6 +364,8 @@ export function initBrowserElectronBridge() {
           conversationHistory,
           userName,
           assistantName,
+          language,
+          profession,
           memories,
           documentContext,
           aiModel,
@@ -374,6 +410,8 @@ export function initBrowserElectronBridge() {
           conversationHistory,
           userName,
           assistantName,
+          language,
+          profession,
           memories,
           documentContext,
           aiModel,
@@ -476,23 +514,60 @@ export function initBrowserElectronBridge() {
     },
 
     openAppAndSearch: async (application, query, engine = "google") => {
-      const appLower = String(application).toLowerCase();
-      if (appLower.includes("youtube")) {
-        const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
-        window.open(url, "_blank");
+      const target = String(application || "").toLowerCase();
+      const q = encodeURIComponent(query);
+      const engines = {
+        google: `https://www.google.com/search?q=${q}`,
+        bing: `https://www.bing.com/search?q=${q}`,
+        duckduckgo: `https://duckduckgo.com/?q=${q}`,
+        yahoo: `https://search.yahoo.com/search?p=${q}`,
+        brave: `https://search.brave.com/search?q=${q}`,
+      };
+      if (target.includes("youtube")) {
+        window.open(`https://www.youtube.com/results?search_query=${q}`, "_blank");
         return { success: true, message: `Opened YouTube search for "${query}".` };
       }
-      const searchUrl = engine === "bing"
-        ? `https://www.bing.com/search?q=${encodeURIComponent(query)}`
-        : `https://www.google.com/search?q=${encodeURIComponent(query)}`;
+      const searchUrl = engines[String(engine).toLowerCase()] || engines.google;
       window.open(searchUrl, "_blank");
       return { success: true, message: `Opened search for "${query}".` };
     },
 
-    searchInApplication: async (application) => ({
-      success: false,
-      message: `Searching inside '${application}' is available in the Luna desktop app with desktop control.`,
-    }),
+    searchInApplication: async (application, query) => {
+      const target = String(application || "").trim().toLowerCase().replace(/^www\./, "");
+      const q = encodeURIComponent(String(query || "").trim());
+      if (!target || !q) return { success: false, message: "A valid platform and search query are required." };
+
+      const platformUrls = {
+        youtube: `https://www.youtube.com/results?search_query=${q}`,
+        "youtube.com": `https://www.youtube.com/results?search_query=${q}`,
+        spotify: `https://open.spotify.com/search/${q}`,
+        "spotify.com": `https://open.spotify.com/search/${q}`,
+        "open.spotify.com": `https://open.spotify.com/search/${q}`,
+        google: `https://www.google.com/search?q=${q}`,
+        github: `https://github.com/search?q=${q}`,
+        "github.com": `https://github.com/search?q=${q}`,
+        amazon: `https://www.amazon.com/s?k=${q}`,
+        "amazon.com": `https://www.amazon.com/s?k=${q}`,
+        "amazon.in": `https://www.amazon.in/s?k=${q}`,
+        reddit: `https://www.reddit.com/search/?q=${q}`,
+        "reddit.com": `https://www.reddit.com/search/?q=${q}`,
+        stackoverflow: `https://stackoverflow.com/search?q=${q}`,
+        "stack overflow": `https://stackoverflow.com/search?q=${q}`,
+        linkedin: `https://www.linkedin.com/search/results/all/?keywords=${q}`,
+        twitter: `https://x.com/search?q=${q}`,
+        x: `https://x.com/search?q=${q}`,
+      };
+
+      if (platformUrls[target]) {
+        window.open(platformUrls[target], "_blank");
+        return { success: true, message: `Opened ${application} search for "${query}".` };
+      }
+
+      return {
+        success: false,
+        message: `Searching inside '${application}' is available in the Luna desktop app with desktop control.`,
+      };
+    },
 
     // ========================================================
     // Web Search
@@ -509,12 +584,14 @@ export function initBrowserElectronBridge() {
         return { success: false, message: "No search query provided." };
       }
 
-      let url = `https://www.google.com/search?q=${encodeURIComponent(query)}`;
-      if (engine === "bing") {
-        url = `https://www.bing.com/search?q=${encodeURIComponent(query)}`;
-      } else if (engine === "duckduckgo") {
-        url = `https://duckduckgo.com/?q=${encodeURIComponent(query)}`;
-      }
+      const engines = {
+        google: `https://www.google.com/search?q=${encodeURIComponent(query)}`,
+        bing: `https://www.bing.com/search?q=${encodeURIComponent(query)}`,
+        duckduckgo: `https://duckduckgo.com/?q=${encodeURIComponent(query)}`,
+        yahoo: `https://search.yahoo.com/search?p=${encodeURIComponent(query)}`,
+        brave: `https://search.brave.com/search?q=${encodeURIComponent(query)}`,
+      };
+      const url = engines[String(engine).toLowerCase()] || engines.google;
 
       try {
         window.open(url, "_blank");
@@ -525,8 +602,10 @@ export function initBrowserElectronBridge() {
     },
 
     openWebsite: async (url) => {
-      if (!url) return { success: false, message: "No URL provided." };
-      const safeUrl = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+      const safeUrl = parseSafeWebsiteUrl(url);
+      if (!safeUrl) {
+        return { success: false, message: "Only HTTP and HTTPS websites can be opened." };
+      }
       try {
         window.open(safeUrl, "_blank");
         return { success: true, message: `Opened ${safeUrl} in a new tab.` };

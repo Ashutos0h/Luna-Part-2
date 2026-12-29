@@ -130,6 +130,10 @@ function Dashboard() {
 
   }, [settings.theme]);
 
+  useEffect(() => {
+    document.title = settings.assistantName || "Luna";
+  }, [settings.assistantName]);
+
 
   useEffect(() => {
     const model = settings.aiModel || "qwen2.5:3b";
@@ -245,7 +249,7 @@ function Dashboard() {
 
 
           if (
-            title === "New Chat" &&
+            (title === "New Chat" || firstUserMessage?.edited) &&
             firstUserMessage
           ) {
 
@@ -322,21 +326,20 @@ function Dashboard() {
     if (activeRequestId) void cancelMessage(activeRequestId);
     removeChatActivity(id);
 
-    setConversations((currentConversations) => {
-      let updatedChats = currentConversations.filter((chat) => chat.id !== id);
+    let updatedChats = conversations.filter((chat) => chat.id !== id);
+    if (updatedChats.length === 0) {
+      updatedChats = [{
+        id: `chat-${window.crypto.randomUUID()}`,
+        title: "New Chat",
+        messages: [createWelcomeMessage(settings)],
+      }];
+    }
 
-      if (updatedChats.length === 0) {
-        updatedChats = [{
-          id: `chat-${window.crypto.randomUUID()}`,
-          title: "New Chat",
-          messages: [createWelcomeMessage(settings)],
-        }];
-      }
-
-      if (activeChatId === id) setActiveChatId(updatedChats[0].id);
-      saveConversations(updatedChats);
-      return updatedChats;
-    });
+    saveConversations(updatedChats);
+    setConversations(updatedChats);
+    if (activeChatId === id) {
+      setActiveChatId(updatedChats[0].id);
+    }
 
   }
 
@@ -431,6 +434,10 @@ function Dashboard() {
 
   function replaceImportedChats(importedChats) {
     if (!Array.isArray(importedChats) || importedChats.length === 0) return;
+    Object.values(chatActivities).forEach((activity) => {
+      if (activity.requestId) void cancelMessage(activity.requestId);
+    });
+    setChatActivities({});
     setConversations(importedChats);
     setActiveChatId(importedChats[0].id);
     setCurrentPage("chat");
