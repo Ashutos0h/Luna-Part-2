@@ -83,6 +83,13 @@ test("generated writing requests are routed before the chat model can refuse the
     intent: "generate_and_type",
     actions: [{ type: "generate_and_type", application: "Notepad", continueChat: true }],
   });
+  assert.deepEqual(routeExplicitDesktopCommand("open notepad and write an emails for sickleave"), {
+    intent: "generate_and_type",
+    actions: [{ type: "generate_and_type", application: "Notepad", continueChat: true }],
+  });
+  assert.deepEqual(normalizeIntentActions([toolCall("generate_content_and_type", { application: "notepad" })], true), [
+    { type: "generate_and_type", application: "Notepad", continueChat: true },
+  ]);
 
   const history = [
     { role: "user", content: "create a email to manager for leave 2 days" },

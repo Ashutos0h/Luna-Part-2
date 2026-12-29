@@ -230,8 +230,9 @@ export function initBrowserElectronBridge() {
         intent = desktopRoute.intent;
         actions = desktopRoute.actions;
         if (intent === "generate_and_type") {
+          const openFirstMatch = trimmedMsg.match(/^(?:please\s+)?(?:open|launch|start)\s+[a-z0-9 ._-]{2,120}?\s+(?:and|then)\s+(?:generate|create|compose|draft|write|make)\s+(.+)$/i);
           const match = trimmedMsg.match(/^(?:please\s+)?(?:generate|create|compose|draft|write|make)\s+(.+?)(?:\s+(?:and|then)?\s*(?:write|paste|put|save)\s+(?:it\s+)?(?:in|into|to)\s+.+)?$/i);
-          const topic = match ? match[1] : trimmedMsg;
+          const topic = openFirstMatch ? openFirstMatch[1] : (match ? match[1] : trimmedMsg);
           const aiResponse = await fetchServerAIResponse({
             message: `Write the following: ${topic}. Format cleanly with Subject and body ready to paste into an editor.`,
             conversationHistory,

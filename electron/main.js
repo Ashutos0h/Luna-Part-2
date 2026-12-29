@@ -4,6 +4,7 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  ClipboardItem,
   dialog,
   ipcMain,
   shell,
@@ -1601,37 +1602,145 @@ ipcMain.handle("run-uacc-control", async (event, payload) => {
 });
 
 
+async function snapshotClipboard() {
+  const backupText = await clipboard.readText().catch(() => "");
+  const items = [];
+  try {
+    const rawItems = await clipboard.read();
+    for (const item of rawItems) {
+      const record = {};
+      for (const mime of item.types || []) {
+        if (mime.startsWith("electron application/osclipboard")) continue;
+        record[mime] = await item.getType(mime);
+      }
+      if (Object.keys(record).length > 0) {
+        items.push(new ClipboardItem(record));
+      }
+    }
+  } catch {
+    // Fall back to plain-text snapshot if reading structured clipboard fails.
+  }
+  return { backupText, items };
+}
+
+async function restoreClipboard(snapshot) {
+  try {
+    if (snapshot.items.length > 0) {
+      await clipboard.write(snapshot.items);
+      return;
+    }
+    if (snapshot.backupText) {
+      await clipboard.writeText(snapshot.backupText);
+      return;
+    }
+    clipboard.clear();
+  } catch {
+    if (snapshot.backupText) {
+      await clipboard.writeText(snapshot.backupText).catch(() => {});
+    }
+  }
+}
+
 async function pasteTextIntoApplication(application, text) {
-  const clipboardSnapshot = {
-    text: clipboard.readText(),
-    html: clipboard.readHTML(),
-    rtf: clipboard.readRTF(),
-    image: clipboard.readImage(),
-  };
+  const clipboardSnapshot = await snapshotClipboard();
   const encodedTarget = Buffer.from(application, "utf8").toString("base64");
   const automationScript = `
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class LunaWindowFocus {
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int dwProcessId);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+}
+"@
 $target = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('${encodedTarget}'))
 $activator = New-Object -ComObject WScript.Shell
 $processName = switch -Regex ($target) {
   '^(google )?chrome$' { 'chrome'; break }
   '^(microsoft )?edge$' { 'msedge'; break }
   '^note ?pad$' { 'notepad'; break }
+  '^(microsoft )?word$' { 'winword'; break }
+  '^(microsoft )?excel$' { 'excel'; break }
+  '^(microsoft )?powerpoint$' { 'powerpnt'; break }
+  '^(vs ?code|code)$' { 'Code'; break }
   default { $target }
+}
+function Focus-WindowHandle([IntPtr]$hWnd, [int]$procId) {
+  if ($hWnd -eq [IntPtr]::Zero) { return $false }
+  [void][LunaWindowFocus]::AllowSetForegroundWindow(-1)
+  if ([LunaWindowFocus]::IsIconic($hWnd)) {
+    [void][LunaWindowFocus]::ShowWindowAsync($hWnd, 9)
+    Start-Sleep -Milliseconds 120
+  }
+  $fg = [LunaWindowFocus]::GetForegroundWindow()
+  $dummy = 0
+  $fgThread = if ($fg -ne [IntPtr]::Zero) { [LunaWindowFocus]::GetWindowThreadProcessId($fg, [ref]$dummy) } else { 0 }
+  $targetThread = [LunaWindowFocus]::GetWindowThreadProcessId($hWnd, [ref]$dummy)
+  $curThread = [LunaWindowFocus]::GetCurrentThreadId()
+  $attachedFg = $false
+  $attachedTarget = $false
+  try {
+    if ($fgThread -ne 0 -and $fgThread -ne $curThread) {
+      $attachedFg = [LunaWindowFocus]::AttachThreadInput($curThread, $fgThread, $true)
+    }
+    if ($targetThread -ne 0 -and $targetThread -ne $curThread) {
+      $attachedTarget = [LunaWindowFocus]::AttachThreadInput($curThread, $targetThread, $true)
+    }
+    [void][LunaWindowFocus]::BringWindowToTop($hWnd)
+    [void][LunaWindowFocus]::SetForegroundWindow($hWnd)
+  } finally {
+    if ($attachedTarget) { [void][LunaWindowFocus]::AttachThreadInput($curThread, $targetThread, $false) }
+    if ($attachedFg) { [void][LunaWindowFocus]::AttachThreadInput($curThread, $fgThread, $false) }
+  }
+  Start-Sleep -Milliseconds 80
+  $activeHwnd = [LunaWindowFocus]::GetForegroundWindow()
+  if ($activeHwnd -eq $hWnd) { return $true }
+  if ($activator.AppActivate($procId)) {
+    Start-Sleep -Milliseconds 80
+    $activeHwnd = [LunaWindowFocus]::GetForegroundWindow()
+    if ($activeHwnd -ne [IntPtr]::Zero) {
+      $activePid = 0
+      [void][LunaWindowFocus]::GetWindowThreadProcessId($activeHwnd, [ref]$activePid)
+      if ($activePid -eq $procId) { return $true }
+    }
+  }
+  return $false
 }
 $activated = $false
 for ($attempt = 0; $attempt -lt 32; $attempt++) {
-  $windows = Get-Process -Name $processName -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Sort-Object StartTime -Descending
+  $windows = Get-Process -Name $processName -ErrorAction SilentlyContinue |
+    Where-Object { $_.MainWindowHandle -ne 0 } |
+    Sort-Object { try { $_.StartTime } catch { [datetime]::MinValue } } -Descending
   foreach ($candidate in $windows) {
-    if ($activator.AppActivate([int]$candidate.Id)) { $activated = $true; break }
+    if (Focus-WindowHandle ([IntPtr]$candidate.MainWindowHandle) ([int]$candidate.Id)) {
+      $activated = $true
+      break
+    }
   }
-  if (-not $activated) { $activated = $activator.AppActivate($target) }
+  if (-not $activated -and $activator.AppActivate($target)) {
+    Start-Sleep -Milliseconds 80
+    $activeHwnd = [LunaWindowFocus]::GetForegroundWindow()
+    if ($activeHwnd -ne [IntPtr]::Zero) {
+      $activePid = 0
+      [void][LunaWindowFocus]::GetWindowThreadProcessId($activeHwnd, [ref]$activePid)
+      $activeProc = Get-Process -Id $activePid -ErrorAction SilentlyContinue
+      if ($activeProc -and $activeProc.ProcessName -ieq $processName) { $activated = $true }
+    }
+  }
   if ($activated) { break }
   Start-Sleep -Milliseconds 250
 }
 if (-not $activated) { exit 2 }
-Start-Sleep -Milliseconds 250
+Start-Sleep -Milliseconds 220
 if ($processName -in @('chrome', 'msedge', 'firefox', 'brave')) {
   [System.Windows.Forms.SendKeys]::SendWait('^l')
   Start-Sleep -Milliseconds 100
@@ -1640,7 +1749,7 @@ if ($processName -in @('chrome', 'msedge', 'firefox', 'brave')) {
 Start-Sleep -Milliseconds 250
 `;
 
-  clipboard.writeText(text);
+  await clipboard.writeText(text);
   try {
     await new Promise((resolve, reject) => {
       execFile("powershell.exe", [
@@ -1655,14 +1764,7 @@ Start-Sleep -Milliseconds 250
     });
     return true;
   } finally {
-    // Restore the user's clipboard after the paste has completed.
-    const restoreData = {};
-    if (clipboardSnapshot.text) restoreData.text = clipboardSnapshot.text;
-    if (clipboardSnapshot.html) restoreData.html = clipboardSnapshot.html;
-    if (clipboardSnapshot.rtf) restoreData.rtf = clipboardSnapshot.rtf;
-    if (!clipboardSnapshot.image.isEmpty()) restoreData.image = clipboardSnapshot.image;
-    clipboard.clear();
-    if (Object.keys(restoreData).length > 0) clipboard.write(restoreData);
+    await restoreClipboard(clipboardSnapshot);
   }
 }
 
@@ -1893,10 +1995,10 @@ ipcMain.handle("open-common-folder", async (event, rawLocation) => {
 });
 
 
-ipcMain.handle("copy-text", (event, rawText) => {
+ipcMain.handle("copy-text", async (event, rawText) => {
   const text = String(rawText || "").slice(0, 200000);
   if (!text) return { success: false };
-  clipboard.writeText(text);
+  await clipboard.writeText(text);
   return { success: true };
 });
 

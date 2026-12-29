@@ -389,6 +389,7 @@ export function routeExplicitDesktopCommand(message, conversationHistory = []) {
   // the generation and the later, confirmation-gated paste as one workflow.
   const generateThenWrite = /^(?:please\s+)?(?:generate|create|compose|draft|write|make)\s+(.+?)(?:\s+(?:and|then)?\s*(?:write|paste|put|save)\s+(?:it\s+)?(?:in|into|to)\s+([a-z0-9 ._-]{2,120}))\s*[.!]?$/i;
   const generateInApplication = /^(?:please\s+)?(?:generate|create|compose|draft|write|make)\s+(.+?)\s+(?:in|into|to)\s+([a-z0-9 ._-]{2,120})\s*[.!]?$/i;
+  const openAndGenerate = /^(?:please\s+)?(?:open|launch|start)\s+([a-z0-9 ._-]{2,120}?)\s+(?:and|then)\s+(?:generate|create|compose|draft|write|make)\s+((?:an?\s+|the\s+|some\s+)?(?:emails?|letters?|stories|story|essays?|poems?|notes?|messages?|drafts?|reports?|paragraphs?|lists?|summaries|summary|applications?|leave\b|resignation\b|cover\s+letter|code|scripts?)\b.+|.+?\babout\b.+)\s*[.!]?$/i;
   let match = text.match(generateThenWrite);
   if (match) {
     const route = generatedWriteAction(match[2], match[1]);
@@ -397,6 +398,11 @@ export function routeExplicitDesktopCommand(message, conversationHistory = []) {
   match = text.match(generateInApplication);
   if (match) {
     const route = generatedWriteAction(match[2], match[1]);
+    if (route) return route;
+  }
+  match = text.match(openAndGenerate);
+  if (match) {
+    const route = generatedWriteAction(match[1], match[2]);
     if (route) return route;
   }
 
@@ -545,7 +551,8 @@ export function normalizeIntentActions(rawCalls, allowAutoMemory, desktopControl
     }
 
     if (name === "open_application" && !externalActionSelected) {
-      const application = String(args.application || args.app || "").trim().slice(0, 120);
+      const rawApplication = String(args.application || args.app || "").trim().slice(0, 120);
+      const application = resolveCanonicalApplication(rawApplication) || rawApplication;
       if (application && !/[\r\n\0]/.test(application)) {
         actions.push({ type: "open_app", application });
         externalActionSelected = true;
@@ -553,7 +560,8 @@ export function normalizeIntentActions(rawCalls, allowAutoMemory, desktopControl
     }
 
     if (name === "open_application_and_type" && !externalActionSelected) {
-      const application = String(args.application || args.app || "").trim().slice(0, 120);
+      const rawApplication = String(args.application || args.app || "").trim().slice(0, 120);
+      const application = resolveCanonicalApplication(rawApplication) || rawApplication;
       const text = String(args.text || "").slice(0, 4000);
       if (application && text.trim() && !/[\r\n\0]/.test(application)) {
         actions.push({ type: "open_app_and_type", application, text });
@@ -562,7 +570,8 @@ export function normalizeIntentActions(rawCalls, allowAutoMemory, desktopControl
     }
 
     if (name === "generate_content_and_type" && !externalActionSelected) {
-      const application = String(args.application || args.app || "").trim().slice(0, 120);
+      const rawApplication = String(args.application || args.app || "").trim().slice(0, 120);
+      const application = resolveCanonicalApplication(rawApplication) || rawApplication;
       if (application && !/[\r\n\0]/.test(application)) {
         actions.push({ type: "generate_and_type", application, continueChat: true });
         externalActionSelected = true;
