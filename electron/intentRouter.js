@@ -432,7 +432,7 @@ export function routeExplicitDesktopCommand(message, conversationHistory = []) {
   // the generation and the later, confirmation-gated paste as one workflow.
   const generateThenWrite = /^(?:please\s+)?(?:generate|create|compose|draft|write|make)\s+(.+?)(?:\s+(?:and|then)?\s*(?:write|paste|put|save)\s+(?:it\s+)?(?:in|into|to)\s+([a-z0-9 ._-]{2,120}))\s*[.!]?$/i;
   const generateInApplication = /^(?:please\s+)?(?:generate|create|compose|draft|write|make)\s+(.+?)\s+(?:in|into|to)\s+([a-z0-9 ._-]{2,120})\s*[.!]?$/i;
-  const openAndGenerate = /^(?:please\s+)?(?:open|launch|start)\s+([a-z0-9 ._-]{2,120}?)\s+(?:and|then)\s+(?:generate|create|compose|draft|write|make)\s+((?:an?\s+|the\s+|some\s+)?(?:emails?|letters?|stories|story|essays?|poems?|notes?|messages?|drafts?|reports?|paragraphs?|lists?|summaries|summary|applications?|leave\b|resignation\b|cover\s+letter|code|scripts?)\b.+|.+?\babout\b.+)\s*[.!]?$/i;
+  const openAndGenerate = /^(?:please\s+)?(?:open|launch|start)\s+([a-z0-9 ._-]{2,120}?)\s+(?:and|then)\s+(?:generate|create|compose|draft|write|make)\s+((?:(?:an?|the|some)\s+)?(?:[a-z0-9-]+\s+){0,5}(?:emails?|letters?|stories|story|essays?|poems?|notes?|messages?|drafts?|reports?|paragraphs?|lists?|summaries|summary|applications?|leave|resignation|cover\s+letter|code|scripts?)\b.*|.+?\babout\b.+)\s*[.!]?$/i;
   let match = text.match(generateThenWrite);
   if (match) {
     const route = generatedWriteAction(match[2], match[1]);
@@ -454,8 +454,10 @@ export function routeExplicitDesktopCommand(message, conversationHistory = []) {
   match = text.match(openAndTypeLiteral);
   if (match) {
     const application = resolveCanonicalApplication(match[1]) || knownLaunchableApplications.get(match[1].trim().toLowerCase());
+    const hasQuotes = Boolean(match[2]);
     const literalText = String(match[3] || "").trim();
-    if (application && literalText && !containsSensitiveContent(literalText)) {
+    const looksLikeComposition = !hasQuotes && /\b(?:emails?|letters?|stories|story|essays?|poems?|drafts?|reports?|resignation|cover\s+letter)\b/i.test(literalText);
+    if (application && literalText && !looksLikeComposition && !containsSensitiveContent(literalText)) {
       return {
         intent: "open_app_and_type",
         actions: [{ type: "open_app_and_type", application, text: literalText }],

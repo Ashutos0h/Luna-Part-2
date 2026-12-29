@@ -331,6 +331,10 @@ test("handles literal typing, typo apps, WhatsApp, Microsoft Word, and save foll
     intent: "generate_and_type",
     actions: [{ type: "generate_and_type", application: "Word", continueChat: true }],
   });
+  assert.deepEqual(routeExplicitDesktopCommand("open notepad and write a short 3-line sick leave email"), {
+    intent: "generate_and_type",
+    actions: [{ type: "generate_and_type", application: "Notepad", continueChat: true }],
+  });
 
   const followUp = routeExplicitDesktopCommand("save it to notepada.", [
     { role: "assistant", content: "Subject: Sick Leave\n\nI am unwell today and need leave." },
