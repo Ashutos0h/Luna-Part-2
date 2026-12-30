@@ -386,3 +386,36 @@ test("enforces hardened sensitive-data and UACC policy bounds", () => {
   assert.equal(validateUaccInvocation("type_text", { text: "password123" }).valid, false);
   assert.equal(validateUaccInvocation("hotkey", { keys: ["a".repeat(500)] }).valid, false);
 });
+
+test("fast-paths common folders and unambiguous live web searches without hurting safety bounds", () => {
+  assert.deepEqual(routeExplicitDesktopCommand("open Downloads folder"), {
+    intent: "open_folder",
+    actions: [{ type: "open_folder", location: "downloads" }],
+  });
+  assert.deepEqual(routeExplicitDesktopCommand("open Desktop folder"), {
+    intent: "open_folder",
+    actions: [{ type: "open_folder", location: "desktop" }],
+  });
+  assert.deepEqual(routeExplicitDesktopCommand("search google for react 19 features"), {
+    intent: "search_web",
+    actions: [{ type: "search_web", query: "react 19 features", engine: "google" }],
+  });
+  assert.deepEqual(routeExplicitDesktopCommand("can you tell me today weather"), {
+    intent: "search_web",
+    actions: [{ type: "search_web", query: "today weather", engine: "google" }],
+  });
+  assert.deepEqual(routeExplicitDesktopCommand("who won bigboss hindi 2026?"), {
+    intent: "search_web",
+    actions: [{ type: "search_web", query: "who won bigboss hindi 2026", engine: "google" }],
+  });
+  assert.deepEqual(routeExplicitDesktopCommand("best restaurants near Connaught Place"), {
+    intent: "search_web",
+    actions: [{ type: "search_web", query: "best restaurants near Connaught Place", engine: "google" }],
+  });
+
+  // Safety & negative cases must NOT fast-path to web search or desktop mutation
+  assert.equal(routeExplicitDesktopCommand("Open Chrome?"), null);
+  assert.equal(routeExplicitDesktopCommand("who won bigboss hindi 20266"), null);
+  assert.equal(routeExplicitDesktopCommand("How do I check weather in Python?"), null);
+  assert.equal(routeExplicitDesktopCommand("what are the best practices in React"), null);
+});

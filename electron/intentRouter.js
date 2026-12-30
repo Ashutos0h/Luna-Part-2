@@ -2,34 +2,25 @@ import { containsSensitiveContent } from "./uaccPolicy.js";
 
 export const INTENT_ROUTER_MODEL = "qwen2.5:3b";
 
-export const INTENT_ROUTER_SYSTEM_PROMPT = `You are Luna's dedicated intent router. Infer the user's meaning from the current request and recent context, then select exactly one primary tool. Never answer the request yourself.
+export const INTENT_ROUTER_SYSTEM_PROMPT = `You are Luna's intent router. Select exactly one primary tool; never answer the request yourself.
 
-DECISION POLICY:
-- search_web: current, local, nearby, best/recommended providers, live news, prices, schedules, weather, recent or current-year events (2025 onward), sports/show/award winners ("who won ..."), current leaders/CEOs, or an explicit request to search/browse.
-- open_website: only when the user wants a specific named website opened. Do not use it merely because a useful webpage exists.
-- open_common_folder: only when the user wants a standard Windows folder opened.
-- open_application: only when the user explicitly wants installed software launched.
-- open_application_and_type: only when the user explicitly wants an app opened and exact supplied text typed or pasted into it.
-- generate_content_and_type: only when the user asks Luna to create content such as a story, email, note, or draft and then put that generated content in a named application.
-- search_in_application: only when Advanced desktop control is enabled and the user explicitly asks to search for a query inside a named application or platform.
-- click_desktop_element: only when Advanced desktop control is enabled and the user explicitly asks to click a visible, named element in the currently open application.
-- type_into_active_application: only when Advanced desktop control is enabled and the user explicitly asks to type exact supplied text into the currently focused application.
-- save_memory: when the current message's main purpose is to remember a stable, useful, non-sensitive user fact.
-- respond_normally: explanations, writing, coding, advice, troubleshooting, memory recall, model identity questions, and all other ordinary conversation.
+TOOLS:
+- search_web: live/current/nearby info, news, prices, weather, scores, 2025+ events, competition/show winners ("who won ..."), current leaders, or explicit search requests.
+- open_website: open a specific named URL/domain.
+- open_common_folder: open Desktop, Downloads, Documents, Pictures, Music, Videos, or home folder.
+- open_application: launch an installed Windows app (not "how do I open...").
+- open_application_and_type: open an app and paste exact user-supplied text.
+- generate_content_and_type: create requested content (email, story, draft) and paste it into a named app.
+- search_in_application / click_desktop_element / type_into_active_application: only when Advanced desktop control is enabled and explicitly requested.
+- save_memory: remember a stable, non-sensitive user fact.
+- respond_normally: general chat, coding, explanations, memory recall, model questions, or when unsure.
 
-IMPORTANT BOUNDARIES:
-- "How do I open Chrome?" is respond_normally; "Open Chrome" is open_application.
-- "Explain recursion" or "Which model are you using?" is respond_normally; never open a website to answer it.
-- "Who won Bigg Boss Hindi 2026?" or "Who won Bigg Boss Hindi?" is search_web because recent or real-world competition winners require live web results.
-- "What did I tell you about my project?" is respond_normally and must never create a new memory.
-- "Open Notepad and write hello" is open_application_and_type with text exactly "hello".
-- "Write a short story about space in Notepad" is generate_content_and_type. Generate the content immediately and paste it into the application.
-- "Search lo-fi music on YouTube" is search_in_application with application "YouTube" and query "lo-fi music".
-- "Click the Save button" is click_desktop_element with element "Save" only when desktop control is enabled.
-- "Type hello in the active window" is type_into_active_application with text exactly "hello" only when desktop control is enabled.
-- For a mixed message such as "I prefer short answers; explain recursion", use respond_normally and include memory_title/memory_value for the asserted preference.
-- A question, request, guess, temporary detail, secret, or fact about somebody else is not a memory.
-- If uncertain, use respond_normally.`;
+RULES:
+- Questions like "How do I open Chrome?" or "Which model are you using?" -> respond_normally.
+- Recent/live winners ("Who won Bigg Boss Hindi 2026?") -> search_web.
+- Memory recall ("What did I tell you about...?") -> respond_normally, never save_memory.
+- Never save secrets, guesses, temporary details, or third-party facts.
+- Mixed preference + question ("I prefer short answers; explain X") -> respond_normally with memory_title/memory_value.`;
 
 export const intentTools = [
   {
@@ -385,10 +376,6 @@ function cleanExplicitQuery(value) {
     .slice(0, 1000);
 }
 
-function isClearlyInstructionalRequest(text) {
-  return /\?$/.test(text) || isInstructionalOrSafetyQuestion(text);
-}
-
 function generatedWriteAction(application, contentRequest) {
   const canonicalApplication = resolveCanonicalApplication(application) || knownLaunchableApplications.get(String(application || "").trim().toLowerCase());
   const request = cleanExplicitQuery(contentRequest);
@@ -405,9 +392,13 @@ function generatedWriteAction(application, contentRequest) {
 
 export function routeExplicitDesktopCommand(message, conversationHistory = []) {
   const text = String(message || "").trim();
-  if (!text || text.length > 1200 || /<LUNA_ACTION\b/i.test(text) || isClearlyInstructionalRequest(text)) return null;
+  if (!text || text.length > 1200 || /<LUNA_ACTION\b/i.test(text) || isInstructionalOrSafetyQuestion(text)) return null;
   if (/\b(?:do not|don't|dont|never)\s+(?:open|launch|start|visit|search|browse|google)\b/i.test(text)) return null;
 
+  const endsWithQuestionMark = /\?$/.test(text);
+  let match;
+
+  if (!endsWithQuestionMark) {
   // 1. Contextual follow-up: "save it to notepad" or "paste it in notepada."
   const saveFollowUp = text.match(/^(?:please\s+)?(?:save|paste|put|write|copy)\s+(?:it|this|that|the\s+(?:email|text|content|draft))\s+(?:to|in|into)\s+([a-z0-9\s._-]+?)\s*[.!]?$/i);
   if (saveFollowUp) {
@@ -433,7 +424,7 @@ export function routeExplicitDesktopCommand(message, conversationHistory = []) {
   const generateThenWrite = /^(?:please\s+)?(?:generate|create|compose|draft|write|make)\s+(.+?)(?:\s+(?:and|then)?\s*(?:write|paste|put|save)\s+(?:it\s+)?(?:in|into|to)\s+([a-z0-9 ._-]{2,120}))\s*[.!]?$/i;
   const generateInApplication = /^(?:please\s+)?(?:generate|create|compose|draft|write|make)\s+(.+?)\s+(?:in|into|to)\s+([a-z0-9 ._-]{2,120})\s*[.!]?$/i;
   const openAndGenerate = /^(?:please\s+)?(?:open|launch|start)\s+([a-z0-9 ._-]{2,120}?)\s+(?:and|then)\s+(?:generate|create|compose|draft|write|make)\s+((?:(?:an?|the|some)\s+)?(?:[a-z0-9-]+\s+){0,5}(?:emails?|letters?|stories|story|essays?|poems?|notes?|messages?|drafts?|reports?|paragraphs?|lists?|summaries|summary|applications?|leave|resignation|cover\s+letter|code|scripts?)\b.*|.+?\babout\b.+)\s*[.!]?$/i;
-  let match = text.match(generateThenWrite);
+  match = text.match(generateThenWrite);
   if (match) {
     const route = generatedWriteAction(match[2], match[1]);
     if (route) return route;
@@ -542,6 +533,14 @@ export function routeExplicitDesktopCommand(message, conversationHistory = []) {
     }
   }
 
+  match = text.match(/^(?:please\s+)?(?:open|go\s+to|show)\s+(?:my\s+|the\s+)?(desktop|downloads|documents|pictures|music|videos|home)(?:\s+(?:folder|directory))?\s*[.!]?$/i);
+  if (match) {
+    return {
+      intent: "open_folder",
+      actions: [{ type: "open_folder", location: match[1].toLowerCase() }],
+    };
+  }
+
   match = text.match(/^(?:please\s+)?(?:open|launch|start)\s+([a-z0-9 ._-]{2,120})\s*[.!]?$/i);
   if (match) {
     const rawTarget = match[1].trim().toLowerCase();
@@ -551,6 +550,51 @@ export function routeExplicitDesktopCommand(message, conversationHistory = []) {
         intent: "open_app",
         actions: [{ type: "open_app", application }],
       };
+    }
+  }
+  }
+
+  // Explicit web search commands without an app target: "search google for ...", "google ..."
+  const explicitWebSearch = text.match(
+    /^(?:please\s+)?(?:(?:search(?:\s+(?:the\s+web|online|on\s+(google|bing|duckduckgo|yahoo|brave)|(google|bing|duckduckgo|yahoo|brave)))?\s+(?:for|about))|(google|bing|duckduckgo)\s+(?:for\s+)?(?!chrome\b))(.+?)\s*[.?!]?$/i
+  );
+  if (explicitWebSearch) {
+    const engine = (explicitWebSearch[1] || explicitWebSearch[2] || explicitWebSearch[3] || "google").toLowerCase();
+    const query = cleanExplicitQuery(explicitWebSearch[4]);
+    if (query) {
+      return {
+        intent: "search_web",
+        actions: [{ type: "search_web", query, engine }],
+      };
+    }
+  }
+
+  // High-confidence live web-finding queries (skip coding/document/memory/future-typo prompts)
+  const isOfflineOrNonLiveContext =
+    /\b(?:write|implement|code|function|script|explain|define|meaning\s+of|difference\s+between|document|attached\s+file|pdf|memory|remember|my\s+name|your\s+name|which\s+model)\b/i.test(text);
+  const currentYear = new Date().getFullYear();
+  const queryYears = [...text.matchAll(/\b(20\d{2,})\b/g)].map((m) => Number(m[1]));
+  const hasFutureOrTypoYear = queryYears.some((y) => y > currentYear);
+  const hasHistoricalPre2025Year = queryYears.length > 0 && queryYears.every((y) => y < 2025);
+
+  if (!isOfflineOrNonLiveContext && !hasFutureOrTypoYear && !hasHistoricalPre2025Year) {
+    const isLiveWeather = /\b(?:today(?:'s)?|current|live|tomorrow(?:'s)?)\s+weather\b|\bweather\s+(?:today|tomorrow|forecast|in\s+[a-z])/i.test(text);
+    const isLiveWinner = /^(?:please\s+)?(?:can\s+you\s+tell\s+me\s+|tell\s+me\s+)?who\s+won\s+[a-z0-9\s'-]{3,120}\??$/i.test(text);
+    const isLiveRatePriceScoreNews = /\b(?:latest|current|today(?:'s)?|live)\s+(?:gold\s+rate|silver\s+rate|petrol\s+price|diesel\s+price|stock\s+price|share\s+price|cricket\s+(?:match\s+)?score|match\s+score|score|news|headlines|winner|winners|exchange\s+rate|(?:[a-z0-9-]+\s+){1,4}price(?:\s+in\s+[a-z]+)?)\b/i.test(text);
+    const isNearbyLookup = /^(?:please\s+)?(?:can\s+you\s+tell\s+me\s+|tell\s+me\s+|find\s+)?(?:the\s+)?(?:best|top)\s+[a-z0-9\s-]{2,40}\s+(?:near\s+me|near\s+[a-z][a-z\s-]{1,40}|in\s+[a-z][a-z\s-]{1,40})\s*[.?!]?$/i.test(text) &&
+      !/\b(?:practice|practices|way|ways|language|framework|book|books|course|courses|editor|ide)\b/i.test(text);
+
+    if (isLiveWeather || isLiveWinner || isLiveRatePriceScoreNews || isNearbyLookup) {
+      const stripped = text
+        .replace(/^(?:please\s+)?(?:can\s+you\s+tell\s+me|could\s+you\s+tell\s+me|tell\s+me|what(?:'s|\s+is)(?:\s+the)?|find\s+me|find)\s+/i, "")
+        .trim();
+      const query = cleanExplicitQuery(stripped || text);
+      if (query) {
+        return {
+          intent: "search_web",
+          actions: [{ type: "search_web", query, engine: "google" }],
+        };
+      }
     }
   }
 
